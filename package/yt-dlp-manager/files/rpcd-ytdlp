@@ -5,30 +5,31 @@ import sys
 
 SOCKET_PATH = "/var/run/yt-dlp-manager.sock"
 
-# rpcd plugin signatures must use ubus type names, not example values.
+# rpcd infers ubus argument types from JSON example values:
+# strings become STRING, integers become INT32, and booleans become INT8.
 SIGNATURES = {
     "status": {},
-    "list": {"limit": "Integer"},
-    "get": {"id": "String"},
-    "files": {"limit": "Integer"},
-    "delete_file": {"name": "String"},
-    "logs": {"id": "String"},
+    "list": {"limit": 32},
+    "get": {"id": ""},
+    "files": {"limit": 32},
+    "delete_file": {"name": ""},
+    "logs": {"id": ""},
     "settings": {},
     "add": {
-        "url": "String",
-        "mode": "String",
-        "quality": "String",
-        "audio_format": "String",
-        "playlist": "Boolean",
-        "subtitles": "Boolean",
-        "thumbnail": "Boolean"
+        "url": "",
+        "mode": "",
+        "quality": "",
+        "audio_format": "",
+        "playlist": True,
+        "subtitles": True,
+        "thumbnail": True
     },
-    "cancel": {"id": "String"},
-    "remove": {"id": "String"},
+    "cancel": {"id": ""},
+    "remove": {"id": ""},
     "update_settings": {
-        "download_dir": "String",
-        "max_concurrent": "Integer",
-        "proxy": "String"
+        "download_dir": "",
+        "max_concurrent": 32,
+        "proxy": ""
     }
 }
 

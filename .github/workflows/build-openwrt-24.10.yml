@@ -59,6 +59,16 @@ jobs:
           find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' -print -exec sha256sum {} +
           test -n "$(find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' -print -quit)"
 
+      - name: Verify packaged post-install script
+        working-directory: ${{ runner.temp }}/openwrt-sdk
+        run: |
+          IPK="$(find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' -print -quit)"
+          TMP="$(mktemp -d)"
+          tar -xzf "$IPK" -C "$TMP"
+          tar -xOzf "$TMP/control.tar.gz" ./postinst-pkg > "$TMP/postinst-pkg"
+          grep -F 'if [ -z "${IPKG_INSTROOT}" ]; then' "$TMP/postinst-pkg"
+          ! grep -F 'if [ -z ""; then' "$TMP/postinst-pkg"
+
       - name: Upload IPK artifact
         uses: actions/upload-artifact@v4
         with:

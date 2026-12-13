@@ -4,31 +4,37 @@
 - [x] Create an independent repository and package skeleton.
 - [x] Add UCI defaults, rpcd ACL, and LuCI menu metadata.
 - [x] Add source validation workflow.
-- [ ] Validate package build against OpenWrt SDKs.
+- [x] Produce a successful reference IPK with the official OpenWrt 24.10.5 qualcommax/ipq807x SDK (aarch64_cortex-a53 ABI baseline).
+- [ ] Verify the final package metadata and install scripts on a router with its own package feeds.
 
 ## Phase 1 — backend task engine
 - [x] Add a procd-supervised manager service.
 - [x] Add a separate yt-dlp worker process.
 - [x] Persist task metadata in SQLite outside /tmp.
 - [x] Add rpcd executable plugin and method allowlist.
+- [x] Use explicit rpcd ubus argument types.
+- [x] Prevent a fast worker from completing before its PID registration is visible to the manager.
 - [x] Validate URL, format, proxy, concurrency, and queue limits.
 - [x] Bound task logs and check free storage before downloading.
 - [ ] Add integration tests with a fake yt-dlp executable.
 - [ ] Verify cancellation and restart/resume behavior on a router.
 
 ## Phase 2 — LuCI interface
-- [ ] Task creation for videos and playlists.
-- [ ] Live progress, speed, size, ETA, and logs.
-- [ ] Cancel tasks and remove finished task history.
-- [ ] Download file list and safe delete/download actions.
-- [ ] Settings for storage, concurrency, proxy, formats, subtitles, and thumbnails.
-- [ ] Chinese and English translations.
+- [x] Task creation for videos and playlists.
+- [x] Live progress, speed, size, ETA, and logs.
+- [x] Cancel tasks and remove finished task history.
+- [x] List downloaded files and safely delete files.
+- [x] Settings for storage, concurrency, and proxy.
+- [ ] Download files through an authenticated, permission-checked endpoint.
+- [ ] Add cookie upload with restrictive permissions.
+- [ ] Add richer format selection and subtitle language controls.
+- [ ] Add Chinese and English translation catalogs.
 
 ## Phase 3 — security and compatibility
 - [ ] Verify rpcd ACL behavior with non-root LuCI sessions.
-- [ ] Verify mounted-storage detection and path confinement.
+- [ ] Verify mounted-storage detection and path confinement on-device.
 - [ ] Test low-memory and low-storage behavior.
-- [ ] Build against ImmortalWrt/OpenWrt IPQ60xx SDKs.
+- [ ] Build against the target ImmortalWrt/OpenWrt IPQ60xx SDK.
 - [ ] Test on RE-SS-01 / JDCloud IPQ60xx hardware.
 - [ ] Publish checksummed IPKs with install and upgrade notes.
 

@@ -45,7 +45,6 @@ class ManagerApiTests(unittest.TestCase):
             manager.api_add({"url": "file:///etc/passwd"})
         self.assertEqual(manager.api_list({})["tasks"], [])
 
-
     def test_remove_refuses_active_task(self):
         created = manager.api_add({"url": "https://example.com/video"})
         with self.assertRaises(ValueError):
@@ -53,24 +52,42 @@ class ManagerApiTests(unittest.TestCase):
 
     @patch("manager.subprocess.Popen")
     def test_scheduler_does_not_overwrite_fast_worker_completion(self, popen):
-        from common import connect_db, update_task
+        created = manager.api_add({"url": "https://example.com/short"})
+        task_id = created["id"]
+
+        class FinishedWorker:
+            pid = 43210
+
+        def finish_before_parent_records_pid(*args, **kwargs):
+            manager.update_task(task_id, status="completed", worker_pid=None, progress=100.0)
+            return FinishedWorker()
+
+        popen.side_effect = finish_before_parent_records_pid
+        manager.schedule_workers()
+
+        task = manager.api_get({"id": task_id})["task"]
+        self.assertEqual(task["status"], "completed")
+        self.assertEqual(task["progress"], 100.0)
+
+    @patch("manager.subprocess.Popen")
+    def test_scheduler_preserves_cancellation_during_worker_start(self, popen):
         created = manager.api_add({"url": "https://example.com/video"})
         task_id = created["id"]
 
-        class Process:
-            pid = 43210
+        class StartingWorker:
+            pid = 43211
 
-        def start_worker(*args, **kwargs):
-            # Simulate the worker completing before the manager records Popen.pid.
-            update_task(task_id, status="completed", worker_pid=None)
-            return Process()
+        def cancel_before_parent_records_pid(*args, **kwargs):
+            result = manager.api_cancel({"id": task_id})
+            self.assertEqual(result["status"], "cancelled")
+            return StartingWorker()
 
-        popen.side_effect = start_worker
+        popen.side_effect = cancel_before_parent_records_pid
         manager.schedule_workers()
-        with connect_db() as db:
-            row = db.execute("SELECT status, worker_pid FROM tasks WHERE id=?", (task_id,)).fetchone()
-        self.assertEqual(row["status"], "completed")
-        self.assertIsNone(row["worker_pid"])
+
+        task = manager.api_get({"id": task_id})["task"]
+        self.assertEqual(task["status"], "cancelled")
+        self.assertIsNone(task["worker_pid"])
 
 
 if __name__ == "__main__":

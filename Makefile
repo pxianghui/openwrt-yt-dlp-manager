@@ -1,10 +1,10 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=LuCI support for yt-dlp Manager
-LUCI_DEPENDS:=+luci-base +rpcd +yt-dlp
+LUCI_DEPENDS:=+luci-base +rpcd +yt-dlp +python3-light +python3-sqlite3
 LUCI_PKGARCH:=all
 PKG_NAME:=luci-app-yt-dlp-manager
-PKG_VERSION:=0.1.0
+PKG_VERSION:=0.2.0
 PKG_RELEASE:=1
 
 include $(INCLUDE_DIR)/package.mk
@@ -20,8 +20,8 @@ endef
 
 define Package/$(PKG_NAME)/description
   A secure LuCI task manager for yt-dlp downloads.
-  yt-dlp and its Python runtime dependencies are supplied by the target feed.
-  FFmpeg remains optional and is not installed automatically.
+  The distribution provides yt-dlp and Python runtime dependencies.
+  FFmpeg is optional and required only for audio extraction.
 endef
 
 define Build/Compile
@@ -34,6 +34,14 @@ define Package/$(PKG_NAME)/install
 	$(INSTALL_BIN) ./root/etc/uci-defaults/90-yt-dlp-manager $(1)/etc/uci-defaults/90-yt-dlp-manager
 	$(INSTALL_DIR) $(1)/etc/config
 	$(INSTALL_CONF) ./root/etc/config/yt-dlp-manager $(1)/etc/config/yt-dlp-manager
+	$(INSTALL_DIR) $(1)/etc/init.d
+	$(INSTALL_BIN) ./package/yt-dlp-manager/files/yt-dlp-manager.init $(1)/etc/init.d/yt-dlp-manager
+	$(INSTALL_DIR) $(1)/usr/lib/yt-dlp-manager
+	$(INSTALL_BIN) ./package/yt-dlp-manager/files/common.py $(1)/usr/lib/yt-dlp-manager/common.py
+	$(INSTALL_BIN) ./package/yt-dlp-manager/files/manager.py $(1)/usr/lib/yt-dlp-manager/manager.py
+	$(INSTALL_BIN) ./package/yt-dlp-manager/files/worker.py $(1)/usr/lib/yt-dlp-manager/worker.py
+	$(INSTALL_DIR) $(1)/usr/libexec/rpcd
+	$(INSTALL_BIN) ./package/yt-dlp-manager/files/rpcd-ytdlp $(1)/usr/libexec/rpcd/ytdlp
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
 	$(INSTALL_DATA) ./root/usr/share/rpcd/acl.d/luci-app-yt-dlp-manager.json $(1)/usr/share/rpcd/acl.d/luci-app-yt-dlp-manager.json
 	$(INSTALL_DIR) $(1)/usr/share/luci/menu.d

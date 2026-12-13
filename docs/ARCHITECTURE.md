@@ -1,33 +1,41 @@
 # Architecture and security model
 
-## Components
+## Runtime components
 
-- **LuCI view:** presentation and user input only. It calls a narrow ubus object and never starts a process itself.
-- **rpcd service:** validates the caller's requested method and input schema, then delegates to the task engine.
-- **Task engine:** owns task IDs, queueing, worker lifecycle, cancellation, progress parsing, and persistent state.
-- **yt-dlp worker:** a child process started with an explicit argument vector. User strings are never interpolated into a shell command.
-- **Filesystem layer:** confines all task output and file operations to the configured download root.
+- **LuCI view:** presentation and user input only. It calls the `ytdlp` ubus object.
+- **rpcd executable plugin:** `/usr/libexec/rpcd/ytdlp`; implements rpcd's `list` and `call <method>` executable-plugin protocol.
+- **Local manager:** a procd-supervised Python process listening on a root-only Unix socket at `/var/run/yt-dlp-manager.sock`.
+- **Task worker:** one detached process per active task. It starts yt-dlp using a fixed argv array and writes progress to SQLite.
+- **SQLite state:** task metadata and bounded logs live under `/etc/yt-dlp-manager`, not `/tmp`.
 
-## Runtime dependency findings
+## Task lifecycle
 
-The official OpenWrt packages feed contains a `multimedia/yt-dlp` package on the `openwrt-23.05`, `openwrt-24.10`, and `openwrt-25.12` branches. The 24.10 recipe pins yt-dlp 2025.9.26 and depends on a set of split Python 3 runtime packages. The 25.12 recipe pins yt-dlp 2026.11.23 and adds QuickJS. Therefore this project will use the feed-provided `yt-dlp` package rather than bundling a Python interpreter or copying yt-dlp into the LuCI package.
+`queued -> running -> completed | failed | cancelled`
 
-The package dependency is declared explicitly. Vendor firmware feeds may diverge from upstream; if a vendor does not publish the `yt-dlp` package, that feed must be enabled or a compatible package built before this LuCI application can be installed. FFmpeg remains optional because basic downloads do not require media remuxing or audio conversion.
+The manager enforces a maximum queue size and configured concurrency. Workers write progress and terminal state to SQLite. If the manager restarts, it checks the recorded worker PID and task ID. A missing worker is returned to the queue so yt-dlp can attempt to resume its partial download. Closing the browser has no effect on the manager or workers.
 
-## Persistent data
+## Process execution
 
-Media files must not default to /tmp because OpenWrt commonly mounts it as RAM-backed tmpfs. Task metadata and bounded logs use a persistent state directory. The final default media path is configurable and must be checked for existence, writability, and free space before a task is accepted.
+yt-dlp is started with `subprocess.Popen(argv)`, never through a shell. The URL is validated as HTTP/HTTPS and passed as a distinct argument after the option terminator. Only fixed mode, quality, audio format, subtitle, thumbnail, and proxy options are accepted.
+
+## Storage
+
+Task metadata and logs are stored under `/etc/yt-dlp-manager`. Media output defaults to `/mnt/yt-dlp`. The installer does not create this media directory automatically: the administrator must configure an existing writable mounted-storage directory. This avoids silently creating a large download directory on flash overlay when a USB disk is not mounted. The worker checks available free space before starting.
 
 ## Security requirements
 
-1. Accept only HTTP and HTTPS URLs; reject control characters, malformed URLs, and option-like input.
-2. Build yt-dlp arguments from a fixed allowlist. Do not expose arbitrary yt-dlp flags or shell snippets.
-3. Pass the URL as a distinct argv element and use yt-dlp's supported URL/option separation semantics.
-4. Cookie files must be explicitly uploaded by the administrator, stored with restrictive permissions, and never included in logs or diagnostic output.
-5. Resolve paths beneath the configured download root and reject traversal, symlinks, and special files for destructive operations.
-6. Bound task count, concurrency, history, and log size.
-7. Use rpcd ACLs with read/write method separation and verify them with a non-root LuCI session.
-8. Do not expose arbitrary command execution, environment variables, or unrestricted file reads through ubus.
+1. Accept only HTTP and HTTPS URLs; reject control characters, malformed URLs, embedded credentials, and option injection.
+2. Build yt-dlp arguments from a fixed allowlist. Never accept arbitrary command-line flags or shell snippets.
+3. Use rpcd ACLs with separate read and write method sets.
+4. Keep the manager Unix socket root-only; rpcd is the intended API entry point.
+5. Bound task count, concurrency, and log size.
+6. Never expose arbitrary command execution or unrestricted file reads through ubus.
+7. Cookie files, when implemented, must be explicitly uploaded by the administrator and stored with restrictive permissions.
+8. File operations must remain confined to the configured download root and reject symlinks and path traversal.
+
+## Dependencies
+
+The LuCI package depends on the distribution's `yt-dlp`, `python3-light`, and `python3-sqlite3` packages. FFmpeg is optional and required only for audio extraction. Feed availability and dependency closure must be verified for each firmware release and vendor feed.
 
 ## Compatibility priority
 

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Create persistent state and default download locations without placing media
-# on the RAM-backed /tmp filesystem.
-mkdir -p /etc/yt-dlp-manager
-chmod 0700 /etc/yt-dlp-manager
+# Keep task metadata on persistent root storage. Never create a media directory
+# on /mnt automatically: without a mounted disk this could fill flash overlay.
+mkdir -p /etc/yt-dlp-manager/logs
+chmod 0700 /etc/yt-dlp-manager /etc/yt-dlp-manager/logs
 exit 0

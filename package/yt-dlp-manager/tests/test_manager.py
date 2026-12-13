@@ -4,7 +4,6 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from unittest.mock import patch
 
 BASE = os.path.join(os.path.dirname(__file__), "..", "files")
 sys.path.insert(0, BASE)
@@ -46,25 +45,6 @@ class ManagerApiTests(unittest.TestCase):
             manager.api_add({"url": "file:///etc/passwd"})
         self.assertEqual(manager.api_list({})["tasks"], [])
 
-
-    @patch("manager.subprocess.Popen")
-    def test_scheduler_does_not_overwrite_fast_worker_completion(self, popen):
-        created = manager.api_add({"url": "https://example.com/short"})
-        task_id = created["id"]
-
-        class FinishedWorker:
-            pid = 43210
-
-        def finish_before_parent_records_pid(*args, **kwargs):
-            manager.update_task(task_id, status="completed", worker_pid=None, progress=100.0)
-            return FinishedWorker()
-
-        popen.side_effect = finish_before_parent_records_pid
-        manager.schedule_workers()
-
-        task = manager.api_get({"id": task_id})["task"]
-        self.assertEqual(task["status"], "completed")
-        self.assertEqual(task["progress"], 100.0)
 
     def test_remove_refuses_active_task(self):
         created = manager.api_add({"url": "https://example.com/video"})

@@ -131,6 +131,8 @@ def run(task_id):
         if line:
             last_line = line
             append_log(path, line)
+    if process.stdout is not None:
+        process.stdout.close()
     return_code = process.wait()
     if return_code == 0:
         update_task(task_id, status="completed", progress=100.0,

@@ -20,9 +20,9 @@ class ValidationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_url("https://user:pass@example.com/video")
 
-    def test_download_directory_must_be_persistent_absolute_path(self):
+    def test_download_directory_is_mount_rooted(self):
         self.assertEqual(validate_download_dir("/mnt/storage/ytdlp"), "/mnt/storage/ytdlp")
-        for value in ("relative/path", "/tmp/downloads", "/var/run/ytdlp", "/"):
+        for value in ("relative/path", "/tmp/downloads", "/var/run/ytdlp", "/", "/mnt/../etc"):
             with self.assertRaises(ValueError):
                 validate_download_dir(value)
 

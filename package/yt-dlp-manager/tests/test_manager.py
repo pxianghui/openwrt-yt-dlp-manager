@@ -9,6 +9,7 @@ BASE = os.path.join(os.path.dirname(__file__), "..", "files")
 sys.path.insert(0, BASE)
 
 import manager
+from common import connect_db
 
 
 class ManagerApiTests(unittest.TestCase):
@@ -85,7 +86,8 @@ class ManagerApiTests(unittest.TestCase):
         popen.side_effect = cancel_before_parent_records_pid
         manager.schedule_workers()
 
-        task = manager.api_get({"id": task_id})["task"]
+        with connect_db() as db:
+            task = db.execute("SELECT status, worker_pid FROM tasks WHERE id=?", (task_id,)).fetchone()
         self.assertEqual(task["status"], "cancelled")
         self.assertIsNone(task["worker_pid"])
 

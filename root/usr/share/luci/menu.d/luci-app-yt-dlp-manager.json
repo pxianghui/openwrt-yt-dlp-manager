@@ -1,0 +1,15 @@
+{
+  "admin/services/yt-dlp-manager": {
+    "title": "yt-dlp 下载管理",
+    "order": 90,
+    "action": {
+      "type": "view",
+      "path": "yt-dlp-manager/overview"
+    },
+    "依赖": {
+      "acl": [
+        "luci-app-yt-dlp-manager"
+      ]
+    }
+  }
+}

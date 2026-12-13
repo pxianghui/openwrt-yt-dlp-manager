@@ -1,0 +1,32 @@
+{
+  "luci-app-yt-dlp-manager": {
+    "description": "Manage yt-dlp download tasks",
+    "read": {
+      "ubus": {
+        "ytdlp": [
+          "status",
+          "list",
+          "get",
+          "files",
+          "settings"
+        ]
+      },
+      "uci": [
+        "yt-dlp-manager"
+      ]
+    },
+    "write": {
+      "ubus": {
+        "ytdlp": [
+          "add",
+          "cancel",
+          "remove",
+          "update_settings"
+        ]
+      },
+      "uci": [
+        "yt-dlp-manager"
+      ]
+    }
+  }
+}

@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=LuCI support for yt-dlp Manager
-LUCI_DEPENDS:=+luci-base +rpcd +yt-dlp +python3-light +python3-sqlite3
+LUCI_DEPENDS:=+luci-base +rpcd +python3-light +python3-sqlite3
 LUCI_PKGARCH:=all
 PKG_NAME:=luci-app-yt-dlp-manager
 PKG_VERSION:=0.2.0
@@ -20,8 +20,8 @@ endef
 
 define Package/$(PKG_NAME)/description
   A secure LuCI task manager for yt-dlp downloads.
-  The distribution provides yt-dlp and Python runtime dependencies.
-  FFmpeg is optional and required only for audio extraction.
+  The distribution provides the Python runtime dependencies.
+  yt-dlp must be installed separately; FFmpeg is optional and required only for audio extraction.
 endef
 
 define Build/Compile

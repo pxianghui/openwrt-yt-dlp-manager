@@ -67,7 +67,7 @@ class WorkerRunIntegrationTests(unittest.TestCase):
         os.mkdir(self.download_dir)
         self.fake_ytdlp = os.path.join(self.temp.name, "yt-dlp")
         with open(self.fake_ytdlp, "w", encoding="utf-8") as handle:
-            handle.write("#!" + sys.executable + "\\n")
+            handle.write("#!" + sys.executable + "\n")
             payload = {
                 "status": "downloading",
                 "downloaded_bytes": 512,
@@ -76,7 +76,7 @@ class WorkerRunIntegrationTests(unittest.TestCase):
                 "eta": 4,
                 "filename": "test-video.mp4"
             }
-            handle.write("print(" + repr(worker.PROGRESS_PREFIX + json.dumps(payload)) + ")\\n")
+            handle.write("print(" + repr(worker.PROGRESS_PREFIX + json.dumps(payload)) + ")\n")
         os.chmod(self.fake_ytdlp, 0o755)
         with open(self.config, "w", encoding="utf-8") as handle:
             json.dump({

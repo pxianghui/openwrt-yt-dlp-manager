@@ -22,7 +22,7 @@ class ValidationTests(unittest.TestCase):
 
     def test_download_directory_is_mount_rooted(self):
         self.assertEqual(validate_download_dir("/mnt/storage/ytdlp"), "/mnt/storage/ytdlp")
-        for value in ("relative/path", "/tmp/downloads", "/var/run/ytdlp", "/", "/mnt/../etc"):
+        for value in ("relative/path", "/tmp/downloads", "/var/run/ytdlp", "/", "/mnt/../etc", "/mnt/bad\x7fname"):
             with self.assertRaises(ValueError):
                 validate_download_dir(value)
 

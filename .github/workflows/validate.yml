@@ -21,5 +21,6 @@ jobs:
           python3 -m json.tool root/usr/share/luci/menu.d/luci-app-yt-dlp-manager.json >/dev/null
       - name: Validate shell syntax
         run: sh -n root/etc/uci-defaults/90-yt-dlp-manager
-      - name: Validate JavaScript syntax
-        run: node --check htdocs/luci-static/resources/view/yt-dlp-manager/overview.js
+      - name: Validate LuCI JavaScript module syntax
+        run: |
+          node -e "const fs=require('fs'); const s=fs.readFileSync('htdocs/luci-static/resources/view/yt-dlp-manager/overview.js','utf8').replace(/^'use strict';\s*'require view';/,''); new Function(s);"

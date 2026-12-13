@@ -31,7 +31,13 @@ def append_log(path, line):
         pass
 
 
-def format_selector(quality):
+def format_selector(quality, ffmpeg_available=True):
+    # Without FFmpeg, request a single muxed format instead of separate
+    # video/audio streams that yt-dlp cannot merge on the router.
+    if not ffmpeg_available:
+        if quality == "best":
+            return "best"
+        return "best[height<={0}]".format(quality)
     if quality == "best":
         return "bestvideo*+bestaudio/best"
     return "bv*[height<={0}]+ba/b[height<={0}]/best".format(quality)
@@ -49,12 +55,13 @@ def build_command(task, config, download_dir):
     ]
     if not task["playlist"]:
         command.append("--no-playlist")
+    ffmpeg_available = bool(shutil.which("ffmpeg"))
     if task["mode"] == "audio":
-        if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        if not ffmpeg_available or not shutil.which("ffprobe"):
             raise RuntimeError("音频提取需要安装 FFmpeg（ffmpeg 和 ffprobe）")
         command.extend(["--extract-audio", "--audio-format", task["audio_format"], "--audio-quality", "0"])
     else:
-        command.extend(["--format", format_selector(task["quality"])])
+        command.extend(["--format", format_selector(task["quality"], ffmpeg_available)])
     if task["subtitles"]:
         command.extend(["--write-subs", "--write-auto-subs", "--sub-langs", "all,-live_chat"])
     if task["thumbnail"]:

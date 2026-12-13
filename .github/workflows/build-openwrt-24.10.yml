@@ -42,7 +42,11 @@ jobs:
       - name: Install package feeds and source
         working-directory: ${{ runner.temp }}/openwrt-sdk
         run: |
-          ./scripts/feeds update packages luci
+          # The SDK's default feed list omits the base feed. LuCI's lucihttp
+          # build needs target Lua and ucode development headers from it.
+          echo 'src-git base https://git.openwrt.org/feed/base.git^openwrt-24.10' >> feeds.conf.default
+          ./scripts/feeds update base packages luci
+          ./scripts/feeds install -a -p base
           ./scripts/feeds install -a -p packages
           ./scripts/feeds install -a -p luci
           mkdir -p package/luci-app-yt-dlp-manager

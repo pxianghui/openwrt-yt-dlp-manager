@@ -81,6 +81,22 @@ def update_progress(task_id, data):
     )
 
 
+def wait_for_registration(task_id, timeout=10):
+    """Do not let a fast worker finish before the manager records its PID."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            task = read_task(task_id)
+        except RuntimeError:
+            return False
+        if task.get("status") == "cancelled":
+            return False
+        if task.get("status") == "running" and int(task.get("worker_pid") or 0) == os.getpid():
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def run(task_id):
     task = read_task(task_id)
     config = get_config()
@@ -132,6 +148,8 @@ if __name__ == "__main__":
         sys.exit(2)
     task_id = sys.argv[1]
     try:
+        if not wait_for_registration(task_id):
+            sys.exit(0)
         run(task_id)
     except Exception as exc:
         try:

@@ -1,10 +1,14 @@
+import json
 import os
+import tempfile
 import sys
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "files"))
 import worker
+import manager
+from common import connect_db
 
 
 class WorkerCommandTests(unittest.TestCase):
@@ -51,6 +55,65 @@ class WorkerCommandTests(unittest.TestCase):
     @patch("worker.os.getpid", return_value=4321)
     def test_worker_exits_if_cancelled_before_start(self, getpid, read_task):
         self.assertFalse(worker.wait_for_registration("task-id", timeout=1))
+
+
+
+class WorkerRunIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.state = os.path.join(self.temp.name, "state")
+        self.config = os.path.join(self.temp.name, "config.json")
+        self.download_dir = os.path.join(self.temp.name, "downloads")
+        os.mkdir(self.download_dir)
+        self.fake_ytdlp = os.path.join(self.temp.name, "yt-dlp")
+        with open(self.fake_ytdlp, "w", encoding="utf-8") as handle:
+            handle.write("#!" + sys.executable + "\\n")
+            payload = {
+                "status": "downloading",
+                "downloaded_bytes": 512,
+                "total_bytes": 1024,
+                "speed": 128,
+                "eta": 4,
+                "filename": "test-video.mp4"
+            }
+            handle.write("print(" + repr(worker.PROGRESS_PREFIX + json.dumps(payload)) + ")\\n")
+        os.chmod(self.fake_ytdlp, 0o755)
+        with open(self.config, "w", encoding="utf-8") as handle:
+            json.dump({
+                "download_dir": "/mnt/test-media",
+                "max_concurrent": 1,
+                "max_history": 100,
+                "proxy": ""
+            }, handle)
+        os.environ["YTDLPM_STATE_DIR"] = self.state
+        os.environ["YTDLPM_TEST_CONFIG"] = self.config
+        self.task_id = manager.api_add({"url": "https://example.com/fake-video"})["id"]
+
+    def tearDown(self):
+        os.environ.pop("YTDLPM_STATE_DIR", None)
+        os.environ.pop("YTDLPM_TEST_CONFIG", None)
+        self.temp.cleanup()
+
+    @patch("worker.shutil.disk_usage")
+    @patch("worker.has_storage_mount", return_value=True)
+    @patch("worker.validate_download_dir")
+    @patch("worker.shutil.which")
+    def test_fake_ytdlp_progress_and_completion(self, which, validate_dir, mounted, disk_usage):
+        from types import SimpleNamespace
+        which.side_effect = lambda name: self.fake_ytdlp if name == "yt-dlp" else None
+        validate_dir.return_value = self.download_dir
+        disk_usage.return_value = SimpleNamespace(free=2 * 1024 * 1024 * 1024)
+
+        worker.run(self.task_id)
+
+        with connect_db() as db:
+            task = db.execute("SELECT * FROM tasks WHERE id=?", (self.task_id,)).fetchone()
+        self.assertEqual(task["status"], "completed")
+        self.assertEqual(task["downloaded_bytes"], 512)
+        self.assertEqual(task["total_bytes"], 1024)
+        self.assertEqual(task["filename"], "test-video.mp4")
+        with open(worker.task_log_path(self.task_id), "r", encoding="utf-8") as handle:
+            self.assertIn("下载完成", handle.read())
 
 
 if __name__ == "__main__":

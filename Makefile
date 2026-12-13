@@ -27,6 +27,16 @@ endef
 define Build/Compile
 endef
 
+define Package/$(PKG_NAME)/postinst
+#!/bin/sh
+if [ -z "${IPKG_INSTROOT}" ]; then
+	/etc/init.d/yt-dlp-manager enable
+	/etc/init.d/yt-dlp-manager start
+	/etc/init.d/rpcd restart
+fi
+exit 0
+endef
+
 define Package/$(PKG_NAME)/install
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/yt-dlp-manager
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/yt-dlp-manager/*.js $(1)/www/luci-static/resources/view/yt-dlp-manager/

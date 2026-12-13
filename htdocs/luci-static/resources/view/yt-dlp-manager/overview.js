@@ -52,6 +52,13 @@ var callRemove = rpc.declare({
 	expect: { '': {} }
 });
 
+var callDeleteFile = rpc.declare({
+	object: 'ytdlp',
+	method: 'delete_file',
+	params: [ 'name' ],
+	expect: { '': {} }
+});
+
 var callLogs = rpc.declare({
 	object: 'ytdlp',
 	method: 'logs',
@@ -189,7 +196,8 @@ return view.extend({
 					E('thead', {}, E('tr', {}, [
 						E('th', {}, _('文件名')),
 						E('th', {}, _('大小')),
-						E('th', {}, _('修改时间'))
+						E('th', {}, _('修改时间')),
+						E('th', {}, _('操作')
 					])),
 					filesNode
 				])
@@ -334,11 +342,22 @@ return view.extend({
 				rows.push(E('tr', {}, [
 					E('td', { 'style': 'word-break:break-all' }, file.name),
 					E('td', {}, formatBytes(file.size)),
-					E('td', {}, new Date(file.modified * 1000).toLocaleString())
+					E('td', {}, new Date(file.modified * 1000).toLocaleString()),
+					E('td', {}, E('button', {
+						'class': 'cbi-button cbi-button-remove',
+						'click': function() {
+							if (!confirm(_('确定删除文件？') + '\n' + file.name))
+								return;
+							callDeleteFile(file.name).then(function(result) {
+								setMessage(result.error || _('文件已删除'), !!result.error);
+								refresh();
+							});
+						}
+					}, _('删除')))
 				]));
 			});
 			if (!rows.length)
-				rows.push(E('tr', {}, E('td', { 'colspan': 3 }, _('目录中暂无文件，或下载目录尚未挂载'))));
+				rows.push(E('tr', {}, E('td', { 'colspan': 4 }, _('目录中暂无文件，或下载目录尚未挂载'))));
 			dom.content(filesNode, rows);
 		}
 

@@ -22,7 +22,8 @@
           "add",
           "cancel",
           "remove",
-          "update_settings"
+          "update_settings",
+          "delete_file"
         ]
       },
       "uci": [

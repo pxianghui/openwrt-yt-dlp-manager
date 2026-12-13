@@ -9,7 +9,7 @@ import time
 import uuid
 
 from common import (
-    TERMINAL, connect_db, get_config, list_files, process_alive,
+    TERMINAL, connect_db, get_config, has_storage_mount, list_files, process_alive,
     row_dict, task_log_path, task_summary, update_task, validate_download_dir,
     validate_proxy, validate_task, worker_matches
 )
@@ -22,10 +22,18 @@ def response_error(message):
     return {"error": str(message)}
 
 
+_VERSION_CACHE = {"checked": 0, "yt_dlp": None, "ffmpeg": None}
+
+
 def api_status():
     from common import executable_version
-    yt = executable_version("yt-dlp", ["--version"])
-    ff = executable_version("ffmpeg", ["-version"])
+    now = time.monotonic()
+    if now - _VERSION_CACHE["checked"] > 60 or _VERSION_CACHE["yt_dlp"] is None:
+        _VERSION_CACHE["yt_dlp"] = executable_version("yt-dlp", ["--version"])
+        _VERSION_CACHE["ffmpeg"] = executable_version("ffmpeg", ["-version"])
+        _VERSION_CACHE["checked"] = now
+    yt = _VERSION_CACHE["yt_dlp"]
+    ff = _VERSION_CACHE["ffmpeg"]
     with connect_db() as db:
         counts = {status: 0 for status in ("queued", "running", "completed", "failed", "cancelled")}
         for row in db.execute("SELECT status, COUNT(*) AS count FROM tasks GROUP BY status"):
@@ -51,6 +59,26 @@ def api_get(params):
 
 def api_files(params):
     return {"files": list_files(params.get("limit", 200))}
+
+
+def api_delete_file(params):
+    name = params.get("name", "")
+    if (not isinstance(name, str) or not name or len(name) > 255 or
+            name in (".", "..") or "/" in name or "\\" in name or
+            any(ord(ch) < 32 or ord(ch) == 127 for ch in name)):
+        raise ValueError("文件名无效")
+    root = validate_download_dir(get_config().get("download_dir"))
+    if not os.path.isdir(root) or os.path.islink(root) or os.path.realpath(root) != root:
+        raise ValueError("下载目录不存在或不是安全目录")
+    if not has_storage_mount(root):
+        raise ValueError("未检测到下载目录所在的挂载存储")
+    target = os.path.join(root, name)
+    if os.path.islink(target) or not os.path.isfile(target) or os.path.realpath(target) != target:
+        raise ValueError("只允许删除下载目录中的普通文件")
+    if os.path.commonpath([root, target]) != root:
+        raise ValueError("文件路径超出下载目录")
+    os.unlink(target)
+    return {"ok": True}
 
 
 def api_logs(params):
@@ -177,6 +205,7 @@ METHODS = {
     "list": api_list,
     "get": api_get,
     "files": api_files,
+    "delete_file": api_delete_file,
     "logs": api_logs,
     "settings": lambda p: api_settings(),
     "add": api_add,

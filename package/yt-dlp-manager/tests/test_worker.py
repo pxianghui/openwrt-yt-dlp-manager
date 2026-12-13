@@ -36,6 +36,22 @@ class WorkerCommandTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "FFmpeg"):
             worker.build_command(task, {"proxy": ""}, "/mnt/disk/videos")
 
+    @patch("worker.read_task")
+    @patch("worker.time.sleep", return_value=None)
+    @patch("worker.os.getpid", return_value=4321)
+    def test_worker_waits_until_manager_records_pid(self, getpid, sleep, read_task):
+        read_task.side_effect = [
+            {"status": "queued", "worker_pid": None},
+            {"status": "running", "worker_pid": 4321}
+        ]
+        self.assertTrue(worker.wait_for_registration("task-id", timeout=1))
+        self.assertEqual(read_task.call_count, 2)
+
+    @patch("worker.read_task", return_value={"status": "cancelled", "worker_pid": None})
+    @patch("worker.os.getpid", return_value=4321)
+    def test_worker_exits_if_cancelled_before_start(self, getpid, read_task):
+        self.assertFalse(worker.wait_for_registration("task-id", timeout=1))
+
 
 if __name__ == "__main__":
     unittest.main()

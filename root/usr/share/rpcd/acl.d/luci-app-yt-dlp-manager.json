@@ -8,7 +8,8 @@
           "list",
           "get",
           "files",
-          "settings"
+          "settings",
+          "logs"
         ]
       },
       "uci": [

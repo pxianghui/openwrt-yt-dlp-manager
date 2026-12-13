@@ -53,6 +53,17 @@ def api_files(params):
     return {"files": list_files(params.get("limit", 200))}
 
 
+def api_logs(params):
+    path = task_log_path(params.get("id", ""))
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            lines = handle.readlines()[-200:]
+        text = "".join(lines)
+        return {"logs": text[-65536:]}
+    except FileNotFoundError:
+        return {"logs": ""}
+
+
 def api_settings():
     config = get_config()
     config["download_dir"] = validate_download_dir(config.get("download_dir"))
@@ -71,6 +82,20 @@ def api_add(params):
         total = db.execute("SELECT COUNT(*) FROM tasks WHERE status IN ('queued','running')").fetchone()[0]
         if total >= 50:
             raise ValueError("任务队列已达到 50 个上限，请等待部分任务完成")
+        try:
+            history_limit = max(20, min(int(config.get("max_history", 100)), 500))
+        except (TypeError, ValueError):
+            history_limit = 100
+        old_rows = db.execute(
+            "SELECT id FROM tasks WHERE status IN ('completed','failed','cancelled') ORDER BY updated_at DESC LIMIT -1 OFFSET ?",
+            (history_limit,)
+        ).fetchall()
+        for old in old_rows:
+            try:
+                os.unlink(task_log_path(old["id"]))
+            except OSError:
+                pass
+            db.execute("DELETE FROM tasks WHERE id = ?", (old["id"],))
         db.execute("""
             INSERT INTO tasks
             (id,url,mode,quality,audio_format,playlist,subtitles,thumbnail,status,created_at,updated_at)
@@ -152,6 +177,7 @@ METHODS = {
     "list": api_list,
     "get": api_get,
     "files": api_files,
+    "logs": api_logs,
     "settings": lambda p: api_settings(),
     "add": api_add,
     "cancel": api_cancel,

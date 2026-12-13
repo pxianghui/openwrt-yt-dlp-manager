@@ -10,6 +10,7 @@ SIGNATURES = {
     "list": {"limit": 32},
     "get": {"id": ""},
     "files": {"limit": 32},
+    "logs": {"id": ""},
     "settings": {},
     "add": {
         "url": "",

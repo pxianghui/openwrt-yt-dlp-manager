@@ -6,7 +6,7 @@ import subprocess
 import sys
 import time
 
-from common import connect_db, get_config, task_log_path, update_task, validate_download_dir, validate_proxy
+from common import connect_db, get_config, has_storage_mount, task_log_path, update_task, validate_download_dir, validate_proxy
 
 PROGRESS_PREFIX = "__YTDLPM_PROGRESS__"
 LOG_LIMIT = 1024 * 1024
@@ -85,9 +85,12 @@ def run(task_id):
     task = read_task(task_id)
     config = get_config()
     download_dir = validate_download_dir(config.get("download_dir"))
-    os.makedirs(download_dir, mode=0o755, exist_ok=True)
-    if not os.path.isdir(download_dir) or not os.access(download_dir, os.W_OK):
-        raise RuntimeError("下载目录不存在或不可写")
+    if not os.path.isdir(download_dir) or os.path.islink(download_dir) or os.path.realpath(download_dir) != download_dir:
+        raise RuntimeError("下载目录必须是已存在的真实目录，请先挂载存储设备并创建目录")
+    if not has_storage_mount(download_dir):
+        raise RuntimeError("未检测到 /mnt 或 /media 下的实际挂载存储，已阻止向路由器闪存写入媒体文件")
+    if not os.access(download_dir, os.W_OK):
+        raise RuntimeError("下载目录不可写")
     if shutil.disk_usage(download_dir).free < 100 * 1024 * 1024:
         raise RuntimeError("下载目录剩余空间不足 100 MB")
     path = task_log_path(task_id)

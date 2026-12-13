@@ -6,7 +6,7 @@
       "type": "view",
       "path": "yt-dlp-manager/overview"
     },
-    "依赖": {
+    "depends": {
       "acl": [
         "luci-app-yt-dlp-manager"
       ]

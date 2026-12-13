@@ -3,4 +3,7 @@
 # on /mnt automatically: without a mounted disk this could fill flash overlay.
 mkdir -p /etc/yt-dlp-manager/logs
 chmod 0700 /etc/yt-dlp-manager /etc/yt-dlp-manager/logs
+# During image first boot, register the manager for automatic startup. rpcd is
+# started later by the normal boot sequence and will discover its executable.
+[ -x /etc/init.d/yt-dlp-manager ] && /etc/init.d/yt-dlp-manager enable
 exit 0

@@ -30,6 +30,17 @@ class WorkerCommandTests(unittest.TestCase):
         self.assertIsInstance(command, list)
 
     @patch("worker.shutil.which")
+    def test_video_without_ffmpeg_uses_single_muxed_format(self, which):
+        which.side_effect = lambda name: "/usr/bin/yt-dlp" if name == "yt-dlp" else None
+        task = {
+            "url": "https://example.com/video", "mode": "video",
+            "quality": "720", "playlist": 0, "subtitles": 0,
+            "thumbnail": 0, "audio_format": "mp3"
+        }
+        command = worker.build_command(task, {"proxy": ""}, "/mnt/disk/videos")
+        self.assertEqual(command[command.index("--format") + 1], "best[height<=720]")
+
+    @patch("worker.shutil.which")
     def test_audio_requires_ffmpeg(self, which):
         which.side_effect = lambda name: "/usr/bin/yt-dlp" if name == "yt-dlp" else None
         task = {

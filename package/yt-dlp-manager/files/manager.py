@@ -282,7 +282,15 @@ def schedule_workers():
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, close_fds=True, start_new_session=True
             )
-            update_task(task_id, status="running", worker_pid=process.pid, error="")
+            # The worker may start and even finish before Popen() returns.
+            # Claim only a still-queued row so the parent cannot overwrite a
+            # terminal state written by a fast worker.
+            with connect_db() as db:
+                db.execute(
+                    "UPDATE tasks SET status='running', worker_pid=?, error='', updated_at=? "
+                    "WHERE id=? AND status='queued'",
+                    (process.pid, int(time.time()), task_id)
+                )
         except OSError as exc:
             update_task(task_id, status="failed", worker_pid=None, error="无法启动下载工作进程：" + str(exc))
 

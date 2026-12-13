@@ -16,7 +16,7 @@
 - [x] Prevent a fast worker from completing before its PID registration is visible to the manager.
 - [x] Validate URL, format, proxy, concurrency, and queue limits.
 - [x] Bound task logs and check free storage before downloading.
-- [ ] Add integration tests with a fake yt-dlp executable.
+- [x] Add a fake yt-dlp executable integration test for progress parsing and task completion.
 - [ ] Verify cancellation and restart/resume behavior on a router.
 
 ## Phase 2 — LuCI interface

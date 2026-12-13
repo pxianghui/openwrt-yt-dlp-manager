@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=LuCI support for yt-dlp Manager
-LUCI_DEPENDS:=+luci-base +rpcd
+LUCI_DEPENDS:=+luci-base +rpcd +yt-dlp
 LUCI_PKGARCH:=all
 PKG_NAME:=luci-app-yt-dlp-manager
 PKG_VERSION:=0.1.0
@@ -20,8 +20,8 @@ endef
 
 define Package/$(PKG_NAME)/description
   A secure LuCI task manager for yt-dlp downloads.
-  The yt-dlp executable is provided by the target distribution or a separately
-  installed package; it is intentionally not bundled into this LuCI package.
+  yt-dlp and its Python runtime dependencies are supplied by the target feed.
+  FFmpeg remains optional and is not installed automatically.
 endef
 
 define Build/Compile

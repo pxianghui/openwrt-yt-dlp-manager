@@ -1,0 +1,25 @@
+name: Validate source
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Validate JSON metadata
+        run: |
+          python3 -m json.tool root/usr/share/rpcd/acl.d/luci-app-yt-dlp-manager.json >/dev/null
+          python3 -m json.tool root/usr/share/luci/menu.d/luci-app-yt-dlp-manager.json >/dev/null
+      - name: Validate shell syntax
+        run: sh -n root/etc/uci-defaults/90-yt-dlp-manager
+      - name: Validate JavaScript syntax
+        run: node --check htdocs/luci-static/resources/view/yt-dlp-manager/overview.js

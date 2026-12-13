@@ -1,0 +1,67 @@
+#!/usr/bin/python3
+import json
+import socket
+import sys
+
+SOCKET_PATH = "/var/run/yt-dlp-manager.sock"
+
+SIGNATURES = {
+    "status": {},
+    "list": {"limit": 32},
+    "get": {"id": ""},
+    "files": {"limit": 32},
+    "settings": {},
+    "add": {
+        "url": "",
+        "mode": "",
+        "quality": "",
+        "audio_format": "",
+        "playlist": True,
+        "subtitles": True,
+        "thumbnail": True
+    },
+    "cancel": {"id": ""},
+    "remove": {"id": ""},
+    "update_settings": {
+        "download_dir": "",
+        "max_concurrent": 32,
+        "proxy": ""
+    }
+}
+
+
+def main():
+    if len(sys.argv) < 2:
+        return 1
+    if sys.argv[1] == "list":
+        sys.stdout.write(json.dumps(SIGNATURES) + "\n")
+        return 0
+    if sys.argv[1] != "call" or len(sys.argv) != 3 or sys.argv[2] not in SIGNATURES:
+        sys.stdout.write(json.dumps({"error": "unknown rpc method"}) + "\n")
+        return 0
+    try:
+        params = json.load(sys.stdin)
+        request = json.dumps({"method": sys.argv[2], "params": params}).encode("utf-8") + b"\n"
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.settimeout(12)
+        client.connect(SOCKET_PATH)
+        client.sendall(request)
+        response = bytearray()
+        while len(response) < 1024 * 1024:
+            chunk = client.recv(4096)
+            if not chunk:
+                break
+            response.extend(chunk)
+            if b"\n" in chunk:
+                break
+        client.close()
+        result = json.loads(bytes(response).split(b"\n", 1)[0].decode("utf-8"))
+        sys.stdout.write(json.dumps(result, ensure_ascii=False) + "\n")
+        return 0
+    except Exception as exc:
+        sys.stdout.write(json.dumps({"error": "下载服务暂不可用：" + str(exc)[:200]}, ensure_ascii=False) + "\n")
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

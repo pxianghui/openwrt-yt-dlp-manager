@@ -1,0 +1,139 @@
+#!/usr/bin/python3
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+from common import connect_db, get_config, task_log_path, update_task, validate_download_dir, validate_proxy
+
+PROGRESS_PREFIX = "__YTDLPM_PROGRESS__"
+LOG_LIMIT = 1024 * 1024
+
+
+def read_task(task_id):
+    with connect_db() as db:
+        row = db.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+    if row is None:
+        raise RuntimeError("任务记录不存在")
+    return dict(row)
+
+
+def append_log(path, line):
+    try:
+        if os.path.exists(path) and os.path.getsize(path) > LOG_LIMIT:
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("[日志已截断，保留后续输出]\n")
+        with open(path, "a", encoding="utf-8", errors="replace") as handle:
+            handle.write(line.rstrip("\n") + "\n")
+    except OSError:
+        pass
+
+
+def format_selector(quality):
+    if quality == "best":
+        return "bestvideo*+bestaudio/best"
+    return "bv*[height<={0}]+ba/b[height<={0}]/best".format(quality)
+
+
+def build_command(task, config, download_dir):
+    binary = shutil.which("yt-dlp")
+    if not binary:
+        raise RuntimeError("找不到 yt-dlp，请先安装官方 yt-dlp 软件包")
+    command = [
+        binary, "--newline", "--progress",
+        "--progress-template", "download:" + PROGRESS_PREFIX + "%(progress)j",
+        "--no-warnings", "--output",
+        os.path.join(download_dir, "%(title).200B [%(id)s].%(ext)s")
+    ]
+    if not task["playlist"]:
+        command.append("--no-playlist")
+    if task["mode"] == "audio":
+        if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+            raise RuntimeError("音频提取需要安装 FFmpeg（ffmpeg 和 ffprobe）")
+        command.extend(["--extract-audio", "--audio-format", task["audio_format"], "--audio-quality", "0"])
+    else:
+        command.extend(["--format", format_selector(task["quality"])])
+    if task["subtitles"]:
+        command.extend(["--write-subs", "--write-auto-subs", "--sub-langs", "all,-live_chat"])
+    if task["thumbnail"]:
+        command.append("--write-thumbnail")
+    proxy = validate_proxy(config.get("proxy", ""))
+    if proxy:
+        command.extend(["--proxy", proxy])
+    command.extend(["--", task["url"]])
+    return command
+
+
+def update_progress(task_id, data):
+    downloaded = int(data.get("downloaded_bytes") or 0)
+    total = int(data.get("total_bytes") or data.get("total_bytes_estimate") or 0)
+    progress = (downloaded * 100.0 / total) if total > 0 else 0.0
+    update_task(
+        task_id,
+        progress=max(0.0, min(progress, 100.0)),
+        downloaded_bytes=downloaded,
+        total_bytes=total,
+        speed=str(data.get("speed") or ""),
+        eta=str(data.get("eta") or ""),
+        filename=str(data.get("filename") or "")[:512]
+    )
+
+
+def run(task_id):
+    task = read_task(task_id)
+    config = get_config()
+    download_dir = validate_download_dir(config.get("download_dir"))
+    os.makedirs(download_dir, mode=0o755, exist_ok=True)
+    if not os.path.isdir(download_dir) or not os.access(download_dir, os.W_OK):
+        raise RuntimeError("下载目录不存在或不可写")
+    if shutil.disk_usage(download_dir).free < 100 * 1024 * 1024:
+        raise RuntimeError("下载目录剩余空间不足 100 MB")
+    path = task_log_path(task_id)
+    command = build_command(task, config, download_dir)
+    update_task(task_id, status="running", worker_pid=os.getpid(), error="")
+    append_log(path, "开始下载任务")
+    append_log(path, "下载目录：" + download_dir)
+    process = subprocess.Popen(
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+        errors="replace", bufsize=1
+    )
+    last_line = ""
+    for line in process.stdout:
+        line = line.rstrip("\r\n")
+        if line.startswith(PROGRESS_PREFIX):
+            try:
+                update_progress(task_id, json.loads(line[len(PROGRESS_PREFIX):]))
+            except (ValueError, TypeError, json.JSONDecodeError):
+                pass
+            continue
+        if line:
+            last_line = line
+            append_log(path, line)
+    return_code = process.wait()
+    if return_code == 0:
+        update_task(task_id, status="completed", progress=100.0,
+                    worker_pid=None, error="", speed="", eta="")
+        append_log(path, "下载完成")
+    else:
+        update_task(task_id, status="failed", worker_pid=None,
+                    error=(last_line or "yt-dlp 退出，状态码 {}".format(return_code))[:500],
+                    speed="", eta="")
+        append_log(path, "下载失败，退出状态码：{}".format(return_code))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(2)
+    task_id = sys.argv[1]
+    try:
+        run(task_id)
+    except Exception as exc:
+        try:
+            update_task(task_id, status="failed", worker_pid=None, error=str(exc)[:500])
+            append_log(task_log_path(task_id), "任务失败：" + str(exc))
+        except Exception:
+            pass
+        sys.exit(1)

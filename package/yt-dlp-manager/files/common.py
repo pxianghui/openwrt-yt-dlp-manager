@@ -1,0 +1,267 @@
+#!/usr/bin/python3
+import json
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import time
+import urllib.parse
+import uuid
+
+DEFAULT_STATE_DIR = "/etc/yt-dlp-manager"
+DEFAULT_DOWNLOAD_DIR = "/mnt/yt-dlp"
+TERMINAL = ("completed", "failed", "cancelled")
+QUALITY = ("best", "1080", "720", "480", "360")
+AUDIO_FORMATS = ("mp3", "m4a", "opus")
+MODES = ("video", "audio")
+
+
+def state_dir():
+    return os.environ.get("YTDLPM_STATE_DIR", DEFAULT_STATE_DIR)
+
+
+def db_path():
+    return os.path.join(state_dir(), "tasks.sqlite3")
+
+
+def ensure_state():
+    os.makedirs(os.path.join(state_dir(), "logs"), mode=0o700, exist_ok=True)
+    try:
+        os.chmod(state_dir(), 0o700)
+    except OSError:
+        pass
+
+
+def connect_db():
+    ensure_state()
+    db = sqlite3.connect(db_path(), timeout=10)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA busy_timeout=10000")
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS tasks (
+            id TEXT PRIMARY KEY,
+            url TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            quality TEXT NOT NULL,
+            audio_format TEXT NOT NULL,
+            playlist INTEGER NOT NULL DEFAULT 0,
+            subtitles INTEGER NOT NULL DEFAULT 0,
+            thumbnail INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL,
+            progress REAL NOT NULL DEFAULT 0,
+            downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+            total_bytes INTEGER NOT NULL DEFAULT 0,
+            speed TEXT NOT NULL DEFAULT '',
+            eta TEXT NOT NULL DEFAULT '',
+            filename TEXT NOT NULL DEFAULT '',
+            error TEXT NOT NULL DEFAULT '',
+            worker_pid INTEGER,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        )
+    """)
+    db.commit()
+    return db
+
+
+def row_dict(row):
+    if row is None:
+        return None
+    result = dict(row)
+    result["playlist"] = bool(result.get("playlist"))
+    result["subtitles"] = bool(result.get("subtitles"))
+    result["thumbnail"] = bool(result.get("thumbnail"))
+    return result
+
+
+def update_task(task_id, **values):
+    allowed = {
+        "status", "progress", "downloaded_bytes", "total_bytes", "speed",
+        "eta", "filename", "error", "worker_pid", "updated_at"
+    }
+    if not values or any(key not in allowed for key in values):
+        raise ValueError("invalid task update")
+    values["updated_at"] = int(time.time())
+    assignments = ", ".join(key + " = ?" for key in values)
+    params = list(values.values()) + [task_id]
+    with connect_db() as db:
+        db.execute("UPDATE tasks SET " + assignments + " WHERE id = ?", params)
+
+
+def get_config():
+    defaults = {
+        "download_dir": DEFAULT_DOWNLOAD_DIR,
+        "max_concurrent": 1,
+        "proxy": "",
+        "max_history": 100
+    }
+    if os.environ.get("YTDLPM_TEST_CONFIG"):
+        try:
+            with open(os.environ["YTDLPM_TEST_CONFIG"], "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+            defaults.update(data)
+            return defaults
+        except (OSError, ValueError):
+            pass
+    for key in ("download_dir", "max_concurrent", "proxy", "max_history"):
+        try:
+            result = subprocess.run(
+                ["uci", "-q", "get", "yt-dlp-manager.main." + key],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                text=True, timeout=2, check=False
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                value = result.stdout.strip()
+                defaults[key] = int(value) if key in ("max_concurrent", "max_history") else value
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+    return defaults
+
+
+def validate_url(value):
+    if not isinstance(value, str) or not value or len(value) > 4096:
+        raise ValueError("URL 不能为空，且长度不能超过 4096 个字符")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise ValueError("URL 中不能包含控制字符")
+    try:
+        parsed = urllib.parse.urlsplit(value)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+            raise ValueError("仅允许有效的 HTTP 或 HTTPS URL")
+        if parsed.username is not None or parsed.password is not None:
+            raise ValueError("URL 不允许包含用户名或密码")
+        if parsed.port is not None and not (1 <= parsed.port <= 65535):
+            raise ValueError("URL 端口无效")
+    except ValueError as exc:
+        raise ValueError("URL 格式无效：" + str(exc))
+    return value
+
+
+def validate_download_dir(value):
+    if not isinstance(value, str) or not value.startswith("/") or len(value) > 512:
+        raise ValueError("下载目录必须是有效的绝对路径")
+    if any(ord(ch) < 32 for ch in value):
+        raise ValueError("下载目录包含非法字符")
+    path = os.path.normpath(value)
+    forbidden = ("/", "/tmp", "/var/run", "/proc", "/sys", "/dev")
+    if path in forbidden or any(path.startswith(item + "/") for item in forbidden):
+        raise ValueError("下载目录不能位于系统临时目录或虚拟文件系统")
+    if path != value.rstrip("/") and value != "/":
+        value = path
+    return value
+
+
+def validate_proxy(value):
+    if value in (None, ""):
+        return ""
+    if not isinstance(value, str) or len(value) > 512 or any(ord(ch) < 33 for ch in value):
+        raise ValueError("代理地址格式无效")
+    try:
+        parsed = urllib.parse.urlsplit(value)
+        if parsed.scheme.lower() not in ("http", "https", "socks5", "socks5h"):
+            raise ValueError("代理仅支持 HTTP、HTTPS 或 SOCKS5")
+        if not parsed.hostname or parsed.username is not None or parsed.password is not None:
+            raise ValueError("代理地址必须包含主机名，暂不支持在地址中嵌入认证信息")
+        if parsed.port is not None and not (1 <= parsed.port <= 65535):
+            raise ValueError("代理端口无效")
+    except ValueError as exc:
+        raise ValueError("代理地址格式无效：" + str(exc))
+    return value
+
+
+def validate_task(params):
+    url = validate_url(params.get("url"))
+    mode = params.get("mode", "video")
+    quality = params.get("quality", "best")
+    audio_format = params.get("audio_format", "mp3")
+    if mode not in MODES:
+        raise ValueError("不支持的下载类型")
+    if quality not in QUALITY:
+        raise ValueError("不支持的画质选项")
+    if audio_format not in AUDIO_FORMATS:
+        raise ValueError("不支持的音频格式")
+    for key in ("playlist", "subtitles", "thumbnail"):
+        if key in params and not isinstance(params[key], bool):
+            raise ValueError(key + " 必须是布尔值")
+    return {
+        "url": url,
+        "mode": mode,
+        "quality": quality,
+        "audio_format": audio_format,
+        "playlist": int(bool(params.get("playlist", False))),
+        "subtitles": int(bool(params.get("subtitles", False))),
+        "thumbnail": int(bool(params.get("thumbnail", False)))
+    }
+
+
+def task_log_path(task_id):
+    if not re.fullmatch(r"[a-f0-9-]{36}", str(task_id)):
+        raise ValueError("任务编号无效")
+    return os.path.join(state_dir(), "logs", task_id + ".log")
+
+
+def process_alive(pid):
+    if not isinstance(pid, int) or pid <= 1:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def worker_matches(pid, task_id):
+    try:
+        with open("/proc/{}/cmdline".format(pid), "rb") as handle:
+            command = handle.read(8192)
+        return b"worker.py" in command and task_id.encode("ascii") in command
+    except OSError:
+        return False
+
+
+def task_summary(row):
+    item = row_dict(row)
+    if item:
+        item.pop("worker_pid", None)
+    return item
+
+
+def list_files(limit=200):
+    config = get_config()
+    root = validate_download_dir(config.get("download_dir", DEFAULT_DOWNLOAD_DIR))
+    result = []
+    try:
+        entries = os.scandir(root)
+    except OSError:
+        return result
+    with entries:
+        for entry in entries:
+            if len(result) >= max(1, min(int(limit), 500)):
+                break
+            try:
+                if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
+                    continue
+                info = entry.stat(follow_symlinks=False)
+                result.append({
+                    "name": entry.name,
+                    "size": info.st_size,
+                    "modified": int(info.st_mtime)
+                })
+            except OSError:
+                continue
+    result.sort(key=lambda item: item["modified"], reverse=True)
+    return result
+
+
+def executable_version(binary, args):
+    path = shutil.which(binary)
+    if not path:
+        return {"installed": False, "version": ""}
+    try:
+        result = subprocess.run([path] + args, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True,
+                                timeout=4, check=False)
+        return {"installed": result.returncode == 0,
+                "version": result.stdout.strip()[:120]}
+    except (OSError, subprocess.SubprocessError):
+        return {"installed": False, "version": ""}

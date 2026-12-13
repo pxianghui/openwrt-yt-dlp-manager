@@ -1,0 +1,7 @@
+#!/bin/sh
+
+mkdir -p /etc/yt-dlp-manager/logs
+chmod 0700 /etc/yt-dlp-manager /etc/yt-dlp-manager/logs
+mkdir -p /mnt/yt-dlp
+chmod 0755 /mnt/yt-dlp
+exit 0

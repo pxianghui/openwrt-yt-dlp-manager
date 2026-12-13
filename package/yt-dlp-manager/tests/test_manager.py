@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from unittest.mock import patch
 
 BASE = os.path.join(os.path.dirname(__file__), "..", "files")
 sys.path.insert(0, BASE)
@@ -69,6 +70,27 @@ class ManagerApiTests(unittest.TestCase):
         created = manager.api_add({"url": "https://example.com/video"})
         with self.assertRaises(ValueError):
             manager.api_remove({"id": created["id"]})
+
+    @patch("manager.subprocess.Popen")
+    def test_scheduler_does_not_overwrite_fast_worker_completion(self, popen):
+        from common import connect_db, update_task
+        created = manager.api_add({"url": "https://example.com/video"})
+        task_id = created["id"]
+
+        class Process:
+            pid = 43210
+
+        def start_worker(*args, **kwargs):
+            # Simulate the worker completing before the manager records Popen.pid.
+            update_task(task_id, status="completed", worker_pid=None)
+            return Process()
+
+        popen.side_effect = start_worker
+        manager.schedule_workers()
+        with connect_db() as db:
+            row = db.execute("SELECT status, worker_pid FROM tasks WHERE id=?", (task_id,)).fetchone()
+        self.assertEqual(row["status"], "completed")
+        self.assertIsNone(row["worker_pid"])
 
 
 if __name__ == "__main__":

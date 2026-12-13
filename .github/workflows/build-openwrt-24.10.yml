@@ -53,7 +53,7 @@ jobs:
         working-directory: ${{ runner.temp }}/openwrt-sdk
         run: |
           make package/luci-app-yt-dlp-manager/compile V=s
-          find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' -print -exec sha256sum {} \\;
+          find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' -print -exec sha256sum {} +
           test -n "$(find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' -print -quit)"
 
       - name: Upload IPK artifact

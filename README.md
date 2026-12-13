@@ -2,7 +2,7 @@
 
 A standalone LuCI application for managing yt-dlp downloads on OpenWrt and ImmortalWrt.
 
-> **Development status:** backend task-engine foundation and first LuCI dashboard are under development. Device validation is not complete. Do not install this development build on a production router.
+> **Development status:** the backend foundation and first LuCI dashboard are implemented, and a reference IPK has passed the official OpenWrt 24.10.5 `aarch64_cortex-a53` SDK build. Real-router installation, RPC/ACL behavior, cancellation, recovery, and download validation are still pending. This is not a production release.
 
 ## Current implementation
 
@@ -22,7 +22,7 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 - User-supplied cookie upload with restrictive permissions.
 - More detailed playlist and format selection.
 - Chinese and English translation catalogs.
-- IPQ60xx / aarch64_cortex-a53 SDK builds and real-device testing.
+- Real-device testing on IPQ60xx / `aarch64_cortex-a53` routers.
 
 ## Security principles
 
@@ -36,7 +36,7 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 
 ## Runtime dependencies
 
-The router must provide compatible `python3-light` and `python3-sqlite3` packages from its configured feeds. Install `yt-dlp` separately and ensure its executable is available in `PATH`; the LuCI package deliberately does not hard-depend on it because the official OpenWrt 24.10 package feed does not provide the same yt-dlp package availability as newer branches. FFmpeg is optional and needed for audio extraction. Vendor firmware feeds may differ from upstream and must provide compatible packages.
+The router must provide compatible `python3-light` and `python3-sqlite3` packages from its configured feeds. Install `yt-dlp` separately and ensure its executable is available in `PATH`; it is deliberately not a hard package dependency because availability varies across firmware vendors and feed snapshots. FFmpeg is optional and needed for audio extraction. Vendor firmware feeds may differ from upstream and must provide compatible packages.
 
 The SDK workflow intentionally builds only this LuCI application IPK. It does not compile yt-dlp or its full runtime dependency tree: doing so pulled unrelated native dependencies (including glib2) into the cross-build and failed due to host/target libc header contamination. Runtime dependencies are declared in the package metadata and must be installed from the router's matching feed.
 

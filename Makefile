@@ -29,7 +29,7 @@ endef
 
 define Package/$(PKG_NAME)/postinst
 #!/bin/sh
-if [ -z "${IPKG_INSTROOT}" ]; then
+if [ -z "$${IPKG_INSTROOT}" ]; then
 	/etc/init.d/yt-dlp-manager enable
 	/etc/init.d/yt-dlp-manager start
 	/etc/init.d/rpcd restart

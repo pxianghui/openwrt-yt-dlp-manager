@@ -5,29 +5,30 @@ import sys
 
 SOCKET_PATH = "/var/run/yt-dlp-manager.sock"
 
+# rpcd plugin signatures must use ubus type names, not example values.
 SIGNATURES = {
     "status": {},
-    "list": {"limit": 32},
-    "get": {"id": ""},
-    "files": {"limit": 32},
-    "delete_file": {"name": ""},
-    "logs": {"id": ""},
+    "list": {"limit": "Integer"},
+    "get": {"id": "String"},
+    "files": {"limit": "Integer"},
+    "delete_file": {"name": "String"},
+    "logs": {"id": "String"},
     "settings": {},
     "add": {
-        "url": "",
-        "mode": "",
-        "quality": "",
-        "audio_format": "",
-        "playlist": True,
-        "subtitles": True,
-        "thumbnail": True
+        "url": "String",
+        "mode": "String",
+        "quality": "String",
+        "audio_format": "String",
+        "playlist": "Boolean",
+        "subtitles": "Boolean",
+        "thumbnail": "Boolean"
     },
-    "cancel": {"id": ""},
-    "remove": {"id": ""},
+    "cancel": {"id": "String"},
+    "remove": {"id": "String"},
     "update_settings": {
-        "download_dir": "",
-        "max_concurrent": 32,
-        "proxy": ""
+        "download_dir": "String",
+        "max_concurrent": "Integer",
+        "proxy": "String"
     }
 }
 

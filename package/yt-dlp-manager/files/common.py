@@ -140,7 +140,7 @@ def validate_url(value):
 def validate_download_dir(value):
     if not isinstance(value, str) or not value.startswith("/") or len(value) > 512:
         raise ValueError("下载目录必须是有效的绝对路径")
-    if any(ord(ch) < 32 for ch in value):
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
         raise ValueError("下载目录包含非法字符")
     if ".." in value.split("/"):
         raise ValueError("下载目录不能包含上级目录跳转")
@@ -150,7 +150,10 @@ def validate_download_dir(value):
         raise ValueError("下载目录不能位于系统临时目录或虚拟文件系统")
     if not (path.startswith("/mnt/") or path.startswith("/media/")):
         raise ValueError("下载目录必须位于 /mnt 或 /media 下的挂载存储中")
-    if os.path.exists(path) and os.path.realpath(path) != path:
+    # realpath() also resolves existing parent symlinks when the final
+    # directory has not been created yet. Check unconditionally so a future
+    # mkdir/download cannot escape the intended mounted-storage path.
+    if os.path.realpath(path) != path:
         raise ValueError("下载目录路径不能经过符号链接")
     return path
 

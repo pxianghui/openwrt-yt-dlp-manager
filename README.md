@@ -36,13 +36,13 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 
 ## Runtime dependencies
 
-The router must provide compatible `yt-dlp`, `python3-light`, and `python3-sqlite3` packages from its configured feeds. FFmpeg is optional and needed for audio extraction. Vendor firmware feeds may differ from upstream and must provide compatible packages.
+The router must provide compatible `python3-light` and `python3-sqlite3` packages from its configured feeds. Install `yt-dlp` separately and ensure its executable is available in `PATH`; the LuCI package deliberately does not hard-depend on it because the official OpenWrt 24.10 package feed does not provide the same yt-dlp package availability as newer branches. FFmpeg is optional and needed for audio extraction. Vendor firmware feeds may differ from upstream and must provide compatible packages.
 
 The SDK workflow intentionally builds only this LuCI application IPK. It does not compile yt-dlp or its full runtime dependency tree: doing so pulled unrelated native dependencies (including glib2) into the cross-build and failed due to host/target libc header contamination. Runtime dependencies are declared in the package metadata and must be installed from the router's matching feed.
 
 ## Build
 
-Copy this repository into an OpenWrt build tree as a package directory, select `luci-app-yt-dlp-manager` in menuconfig, and build it. The package requires `yt-dlp`, `python3-light`, and `python3-sqlite3` from the selected feed.
+Copy this repository into an OpenWrt build tree as a package directory, select `luci-app-yt-dlp-manager` in menuconfig, and build it. The package requires `python3-light` and `python3-sqlite3` from the selected feed. Install a compatible `yt-dlp` executable separately before creating download tasks.
 
 GitHub Actions builds a reference IPK against the official OpenWrt 24.10.5 qualcommax/ipq807x SDK, which uses the `aarch64_cortex-a53` package architecture. This is an architecture/ABI baseline, not a guarantee of binary compatibility with every ImmortalWrt vendor snapshot. The IPK build does not prove that all runtime dependencies are available on a particular router.
 

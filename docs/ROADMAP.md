@@ -330,6 +330,7 @@ Implementation is now staged on branch r8-development. This is a code checkpoint
 
 - [x] The worker now uses the RE-SS-01-tested YouTube extractor profile: youtube:player_client=web_safari, optional QuickJS, generic retry/backoff, 45-second socket timeout, and native HLS only for YouTube URLs when FFmpeg is absent.
 - [x] Other websites remain URL-agnostic through yt-dlp's normal site extractors and Generic extractor. No site allowlist or global extractor restriction was added.
+- [x] For non-YouTube sites without FFmpeg, retry once with native HLS only when the first attempt fails specifically because FFmpeg is missing; do not force native HLS on the first attempt for every site.
 - [x] Added fragment_concurrency (default 3, permitted range 1–4), distinct from max_concurrent whole-task concurrency.
 - [x] Removed --no-warnings so yt-dlp warnings are retained in the bounded task log.
 - [x] Declared python3-requests and python3-urllib3 as package runtime dependencies.

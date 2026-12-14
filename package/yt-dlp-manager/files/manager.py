@@ -48,7 +48,7 @@ def _cookie_status():
             return {"configured": True, "safe": False, "file": name, "reason": "不能使用符号链接"}
         try:
             info = os.stat(path, follow_symlinks=False)
-            safe = os.path.isfile(path) and (info.st_mode & 0o077) == 0 and 0 < info.st_size <= 4 * 1024 * 1024
+            safe = os.path.isfile(path) and (info.st_mode & 0o077) == 0 and 0 < info.st_size <= 4 * 1024 * 1024 and (os.geteuid() != 0 or info.st_uid == 0)
             return {"configured": True, "safe": safe, "file": name,
                     "reason": "" if safe else "文件权限、类型或大小不符合安全要求"}
         except OSError:
@@ -112,9 +112,10 @@ def api_files(params):
 def api_delete_file(params):
     name = params.get("name", "")
     if (not isinstance(name, str) or not name or len(name) > 255 or
-            name in (".", "..") or "/" in name or "\\" in name or
+            name in (".", "..") or name.startswith(".") or "/" in name or "\\" in name or
+            name.endswith((".part", ".ytdl")) or ".part-Frag" in name or
             any(ord(ch) < 32 or ord(ch) == 127 for ch in name)):
-        raise ValueError("文件名无效")
+        raise ValueError("文件名无效或属于下载中的临时文件")
     root = validate_download_dir(get_config().get("download_dir"))
     if not os.path.isdir(root) or os.path.islink(root) or os.path.realpath(root) != root:
         raise ValueError("下载目录不存在或不是安全目录")

@@ -40,7 +40,9 @@ def format_selector(quality, ffmpeg_available=True):
         return "best[height<={0}]".format(quality)
     if quality == "best":
         return "bestvideo*+bestaudio/best"
-    return "bv*[height<={0}]+ba/b[height<={0}]/best".format(quality)
+    # Keep both the split-stream and progressive fallbacks under the user's
+    # selected height cap. An unrestricted /best fallback could exceed it.
+    return "bv*[height<={0}]+ba/b[height<={0}]".format(quality)
 
 
 def build_command(task, config, download_dir):
@@ -167,3 +169,4 @@ if __name__ == "__main__":
         except Exception:
             pass
         sys.exit(1)
+}

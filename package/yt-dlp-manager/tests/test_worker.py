@@ -41,6 +41,23 @@ class WorkerCommandTests(unittest.TestCase):
         self.assertEqual(command[command.index("--format") + 1], "best[height<=720]")
 
     @patch("worker.shutil.which")
+    def test_video_with_ffmpeg_keeps_resolution_cap(self, which):
+        which.side_effect = lambda name: {
+            "yt-dlp": "/usr/bin/yt-dlp",
+            "ffmpeg": "/usr/bin/ffmpeg",
+            "ffprobe": "/usr/bin/ffprobe"
+        }.get(name)
+        task = {
+            "url": "https://example.com/video", "mode": "video",
+            "quality": "720", "playlist": 0, "subtitles": 0,
+            "thumbnail": 0, "audio_format": "mp3"
+        }
+        command = worker.build_command(task, {"proxy": ""}, "/mnt/disk/videos")
+        selector = command[command.index("--format") + 1]
+        self.assertEqual(selector, "bv*[height<=720]+ba/b[height<=720]")
+        self.assertNotIn("/best", selector)
+
+    @patch("worker.shutil.which")
     def test_audio_requires_ffmpeg(self, which):
         which.side_effect = lambda name: "/usr/bin/yt-dlp" if name == "yt-dlp" else None
         task = {
@@ -66,7 +83,6 @@ class WorkerCommandTests(unittest.TestCase):
     @patch("worker.os.getpid", return_value=4321)
     def test_worker_exits_if_cancelled_before_start(self, getpid, read_task):
         self.assertFalse(worker.wait_for_registration("task-id", timeout=1))
-
 
 
 class WorkerRunIntegrationTests(unittest.TestCase):

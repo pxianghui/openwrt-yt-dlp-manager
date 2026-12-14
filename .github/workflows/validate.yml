@@ -26,7 +26,8 @@ jobs:
       - name: Validate Python syntax and unit tests
         run: |
           python3 -m compileall -q package/yt-dlp-manager/files package/yt-dlp-manager/tests
+          python3 -c "from pathlib import Path; p=Path('package/yt-dlp-manager/files/rpcd-ytdlp'); compile(p.read_text(encoding='utf-8'), str(p), 'exec')"
           python3 -m unittest discover -s package/yt-dlp-manager/tests -v
       - name: Validate LuCI JavaScript module syntax
         run: |
-          node -e "const fs=require('fs'); const s=fs.readFileSync('htdocs/luci-static/resources/view/yt-dlp-manager/overview.js','utf8').replace(/^'use strict';\s*'require view';/,''); new Function(s);"
+          node -e "const fs=require('fs'); const s=fs.readFileSync('htdocs/luci-static/resources/view/yt-dlp-manager/overview.js','utf8').replace(/^'use strict';\\s*'require view';/,''); new Function(s);"

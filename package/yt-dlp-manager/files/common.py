@@ -16,6 +16,10 @@ QUALITY = ("best", "1080", "720", "480", "360")
 AUDIO_FORMATS = ("mp3", "m4a", "opus")
 MODES = ("video", "audio")
 
+# Python zipimport builds can take several seconds to initialize on low-power
+# OpenWrt routers. Keep version detection tolerant of cold-start latency.
+EXECUTABLE_VERSION_TIMEOUT = 20
+
 
 def state_dir():
     return os.environ.get("YTDLPM_STATE_DIR", DEFAULT_STATE_DIR)
@@ -279,7 +283,7 @@ def executable_version(binary, args):
     try:
         result = subprocess.run([path] + args, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True,
-                                timeout=4, check=False)
+                                timeout=EXECUTABLE_VERSION_TIMEOUT, check=False)
         return {"installed": result.returncode == 0,
                 "version": result.stdout.strip()[:120]}
     except (OSError, subprocess.SubprocessError):

@@ -175,7 +175,7 @@ def execute_command(command, task_id, path):
             continue
         if line:
             last_line = line
-            append_log(path, line)
+            append_log(path, sanitize_log_line(line))
     if process.stdout is not None:
         process.stdout.close()
     return process.wait(), last_line

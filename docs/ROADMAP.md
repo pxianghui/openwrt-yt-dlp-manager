@@ -234,3 +234,15 @@ Next: repeat a one-fragment test with `--hls-use-mpegts --test`; capture the dir
 - yt-dlp supports parallel HLS/DASH fragment downloads through `--concurrent-fragments`; default is 1. Reference: https://github.com/yt-dlp/yt-dlp#usage-and-options.
 - Full download and acceptance remain incomplete until the current file finishes and is verified.
 - Tracking: [GitHub Issue #1 — N=3 throughput/resource observations](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+
+### Full 360p HLS download completed — N=3, 2026-12-14
+
+- The resumed full (non-test) 360p HLS download completed successfully with `--concurrent-fragments 3`.
+- yt-dlp reported `100% of 270.58MiB in 00:50:54 at 90.72KiB/s` and exited with code `0`.
+- FFmpeg was not installed. This establishes a successful complete HLS download for the tested VOD/format without FFmpeg.
+- The output still emitted `Possible MPEG-TS in MP4 container or malformed AAC timestamps. Install ffmpeg to fix this automatically`. The warning did not cause a non-zero exit, but the complete output still needs playback, duration, A/V sync, seeking, and integrity verification. The earlier playable ~1 MiB `--test` sample does not prove the full file is playable.
+- The completed-run average of 90.72 KiB/s is the N=3 baseline for subsequent comparisons. The mid-run 122–131 KiB/s readings were transient and should not be used as the full-run average.
+- Resume state survived the prior SIGTERM interruption and manifest-fetch failure; after retry, the full download completed.
+- Tracking: [GitHub Issue #1 — N=3 full HLS download completed](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+
+Next: verify the complete 270.58 MiB file is playable for its full duration with audio/video sync and seeking; inspect file/container metadata if available. Then perform a separate N=4 comparison using the same video/format and unchanged other settings. Do not mark r8 ready until remaining LuCI/settings/log/security/cancellation acceptance criteria pass.

@@ -55,14 +55,19 @@ jobs:
           ./scripts/feeds install -a -p luci
           mkdir -p package/luci-app-yt-dlp-manager
           rsync -a --exclude='.git' "$GITHUB_WORKSPACE/" package/luci-app-yt-dlp-manager/
+          # Build the optional QuickJS runtime as a separate target-architecture IPK.
+          mkdir -p package/qjs-runtime
+          cp "$GITHUB_WORKSPACE/package/qjs-runtime/Makefile" package/qjs-runtime/Makefile
           make defconfig
 
-      - name: Build LuCI application IPK
+      - name: Build LuCI application and QuickJS runtime IPKs
         working-directory: ${{ runner.temp }}/openwrt-sdk
         run: |
           make package/luci-app-yt-dlp-manager/compile V=s
-          find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' -print -exec sha256sum {} +
+          make package/qjs-runtime/compile V=s
+          find bin/packages -type f \\( -name 'luci-app-yt-dlp-manager_*.ipk' -o -name 'qjs-runtime_*.ipk' \\) -print -exec sha256sum {} +
           test -n "$(find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' -print -quit)"
+          test -n "$(find bin/packages -type f -name 'qjs-runtime_*.ipk' -print -quit)"
 
       - name: Verify packaged post-install script
         working-directory: ${{ runner.temp }}/openwrt-sdk
@@ -78,6 +83,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: luci-app-yt-dlp-manager-openwrt-24.10-aarch64
-          path: ${{ runner.temp }}/openwrt-sdk/bin/packages/**/luci-app-yt-dlp-manager_*.ipk
+          path: |
+            ${{ runner.temp }}/openwrt-sdk/bin/packages/**/luci-app-yt-dlp-manager_*.ipk
+            ${{ runner.temp }}/openwrt-sdk/bin/packages/**/qjs-runtime_*.ipk
           if-no-files-found: error
           retention-days: 14

@@ -223,3 +223,14 @@ Next: repeat a one-fragment test with `--hls-use-mpegts --test`; capture the dir
 - Safe next action: retry `/tmp/run-ytdlp-full360.sh` unchanged (it is already configured for `--concurrent-fragments 3`) with the same output template; yt-dlp must first re-fetch the HLS manifest, then it can consult the sidecar and manage fragment resume.
 - The N=3 throughput comparison remains pending until manifest retrieval succeeds and fragment transfer resumes.
 - Tracking: [GitHub Issue #1 — saved resume state confirmed](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+
+### N=3 resumed HLS throughput — 23.1% and resource observation, 2026-12-14
+
+- The resumed 360p full HLS download advanced to 23.1%, around fragment 199–200 of 866.
+- At this point the displayed aggregate rate was roughly 122–131 KiB/s with an ETA around 28 minutes. Earlier N=1 samples usually showed 13–29 KiB/s, although one later N=1 sample showed 62.08 KiB/s. Network conditions were not perfectly controlled, but N=3 is materially faster than the typical N=1 samples supplied so far.
+- The user observed CPU usage around 12% and MemAvailable around 31% during this sustained transfer. This suggests CPU is not saturated and there is some memory headroom; earlier QuickJS memory peaks were short-lived during player challenge solving, not the sustained HLS download phase.
+- This is the first meaningful N=3 throughput measurement: the previous N=3 attempt ended before fragment transfer because the HLS manifest request hit TLS EOF.
+- Do not interrupt the current N=3 run. Let it finish and verify exit code, final size, and full-file playback. Then test N=4 with the same URL/client/proxy/retry configuration and a separate output filename. Increase beyond 4 only if it improves average speed without raising memory pressure, retries, or failure rate.
+- yt-dlp supports parallel HLS/DASH fragment downloads through `--concurrent-fragments`; default is 1. Reference: https://github.com/yt-dlp/yt-dlp#usage-and-options.
+- Full download and acceptance remain incomplete until the current file finishes and is verified.
+- Tracking: [GitHub Issue #1 — N=3 throughput/resource observations](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).

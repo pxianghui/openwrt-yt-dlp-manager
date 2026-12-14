@@ -140,3 +140,12 @@ No release will be described as production-ready until SDK builds pass, RPC meth
 - HTTPS/SABR formats remain unavailable in this response, but the HLS formats are present.
 - This is a repeatable candidate path, but the HLS formats remain marked Untested. No media fragment has been downloaded yet; next gate is native HLS `--test` on 96-2 with fragment retries and concurrent memory sampling.
 - See [Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1) for detailed acceptance steps.
+
+### HLS native test retry — player JS still intermittently truncated, 2026-12-14
+
+- The next `web_safari` HLS `--test -f 96-2` attempt used 45-second socket timeout, 10 network retries, 10 extractor retries, and 10 fragment retries.
+- The webpage timed out once but recovered. The web_safari config response was truncated once at 360,957 bytes but retried successfully. The later `b6fad11a-tv` player JS response was truncated at 794,428 bytes with 77,999 bytes missing; QuickJS n-challenge then failed and yt-dlp had only image/storyboard formats. The requested HLS format 96-2 was absent.
+- Fragment retries did not execute because extraction failed before HLS manifest/segment download. Native HLS is still untested.
+- New transport hypothesis: verbose output reports only `Request Handlers: urllib`. yt-dlp 2026.12.12 optionally loads a higher-preference RequestsRH handler when supported `requests` and `urllib3` modules are installed. Run `opkg list` and import/version checks on the actual ImmortalWrt feed before installing. Then test the RequestsRH backend as an A/B transport experiment and measure memory impact. Do not install a potentially mismatched package or add curl_cffi without measuring dependencies and RSS.
+- Official OpenWrt 24.10.5 aarch64_cortex-a53 index lists python3-requests 2.32.3-r2 and python3-urllib3 2.6.3-r1 (satisfy yt-dlp source minimums), but the router's own SNAPSHOT feed must be checked: https://downloads.openwrt.org/releases/24.10.5/packages/aarch64_cortex-a53/packages/ .
+- Details recorded in [Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).

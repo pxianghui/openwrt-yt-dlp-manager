@@ -225,6 +225,12 @@ return view.extend({
 						])
 					]),
 					E('div', { 'class': 'cbi-value' }, [
+						E('label', { 'class': 'cbi-value-title' }, _('YouTube Cookies')),
+						E('div', { 'class': 'cbi-value-field' }, [
+							E('div', { 'class': 'cbi-value-description' }, _('可选：通过 WinSCP 将 Netscape 格式文件上传为 /etc/yt-dlp-manager/youtube-cookies.txt，并在路由器执行 chmod 600。Cookie 是账号凭据，请勿分享。下载任务会自动使用该文件。'))
+						])
+					]),
+					E('div', { 'class': 'cbi-value' }, [
 						E('label', { 'class': 'cbi-value-title', 'for': 'yt-dlp-proxy' }, _('下载代理')),
 						E('div', { 'class': 'cbi-value-field' }, [
 							E('input', {

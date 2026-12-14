@@ -343,7 +343,7 @@ Implementation is now staged on branch r8-development. This is a code checkpoint
 
 ### Validation still required
 
-- [ ] Run the Validate source GitHub Actions workflow on the r8 pull request; fix all Python tests and LuCI JavaScript syntax failures.
+- [x] Validate source workflow passed on final source/workflow head `a5529337a34c8915e8c0c0172aec1e644b497b21`: 34 Python unit tests, Python compile, JSON metadata, shell syntax, and LuCI JavaScript syntax all passed.
 - [ ] Run the OpenWrt 24.10.5 aarch64_cortex-a53 SDK build and verify exactly the expected LuCI and optional QuickJS IPKs are produced.
 - [ ] Install r8 on the RE-SS-01 and perform LuCI-only acceptance for settings persistence, storage preflight, live logs, progress, cancellation and resume.
 - [ ] Verify full playback, duration, A/V sync and seeking for the completed 270.58 MiB sample file.

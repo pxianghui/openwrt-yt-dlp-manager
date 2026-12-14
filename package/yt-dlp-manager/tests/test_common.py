@@ -3,10 +3,25 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "files"))
-from common import validate_url, validate_download_dir, validate_proxy, validate_task
+from unittest.mock import patch
+
+from common import (validate_url, validate_download_dir, validate_proxy,
+                    validate_task, executable_version, EXECUTABLE_VERSION_TIMEOUT)
 
 
 class ValidationTests(unittest.TestCase):
+    @patch("common.shutil.which", return_value="/usr/bin/yt-dlp")
+    @patch("common.subprocess.run")
+    def test_executable_version_allows_slow_python_zipimport_startup(self, run, which):
+        run.return_value.returncode = 0
+        run.return_value.stdout = "2026.12.12\\n"
+
+        result = executable_version("yt-dlp", ["--version"])
+
+        self.assertEqual(result, {"installed": True, "version": "2026.12.12"})
+        self.assertEqual(run.call_args.kwargs["timeout"], 20)
+        self.assertEqual(EXECUTABLE_VERSION_TIMEOUT, 20)
+
     def test_accepts_http_and_https(self):
         self.assertEqual(validate_url("https://example.com/video"), "https://example.com/video")
         self.assertEqual(validate_url("http://example.com/a"), "http://example.com/a")

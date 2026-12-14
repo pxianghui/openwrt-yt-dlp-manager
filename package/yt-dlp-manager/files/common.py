@@ -250,7 +250,7 @@ def task_summary(row):
     return item
 
 
-def storage_status(value, minimum_free=100 * 1024 * 1024):
+def storage_status(value, minimum_free=100 * 1024 * 1024, probe_write=True):
     """Describe whether a configured path is safe for media output.
 
     This function never creates the media directory. A successful write probe
@@ -279,26 +279,32 @@ def storage_status(value, minimum_free=100 * 1024 * 1024):
     if not result["mounted"]:
         result["reason"] = "下载目录所在路径没有检测到实际挂载的 /mnt 或 /media 存储设备"
         return result
-    probe = os.path.join(path, ".yt-dlp-manager-write-test-" + str(os.getpid()) + "-" + uuid.uuid4().hex)
-    descriptor = None
-    try:
-        descriptor = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        os.close(descriptor)
+    if probe_write:
+        probe = os.path.join(path, ".yt-dlp-manager-write-test-" + str(os.getpid()) + "-" + uuid.uuid4().hex)
         descriptor = None
-        os.unlink(probe)
-        result["writable"] = True
-    except OSError:
-        if descriptor is not None:
+        try:
+            descriptor = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            os.close(descriptor)
+            descriptor = None
+            os.unlink(probe)
+            result["writable"] = True
+        except OSError:
+            if descriptor is not None:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
             try:
-                os.close(descriptor)
+                os.unlink(probe)
             except OSError:
                 pass
-        try:
-            os.unlink(probe)
-        except OSError:
-            pass
-        result["reason"] = "下载目录不可写或存储设备以只读方式挂载"
-        return result
+            result["reason"] = "下载目录不可写或存储设备以只读方式挂载"
+            return result
+    else:
+        result["writable"] = os.access(path, os.W_OK)
+        if not result["writable"]:
+            result["reason"] = "下载目录不可写或存储设备以只读方式挂载"
+            return result
     try:
         result["free_bytes"] = int(shutil.disk_usage(path).free)
     except OSError as exc:
@@ -321,7 +327,7 @@ def require_storage_ready(value, minimum_free=100 * 1024 * 1024):
 def list_files(limit=200):
     config = get_config()
     root = validate_download_dir(config.get("download_dir", DEFAULT_DOWNLOAD_DIR))
-    if not storage_status(root)["ready"]:
+    if not storage_status(root, probe_write=False)["ready"]:
         return []
     try:
         maximum = max(1, min(int(limit), 500))

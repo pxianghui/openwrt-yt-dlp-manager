@@ -5,7 +5,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "files"))
 from unittest.mock import patch
 
-from common import (validate_url, validate_download_dir, validate_proxy,
+from common import (validate_url, validate_download_dir, validate_proxy, storage_status, list_files,
                     validate_task, executable_version, EXECUTABLE_VERSION_TIMEOUT)
 
 
@@ -40,6 +40,38 @@ class ValidationTests(unittest.TestCase):
         for value in ("relative/path", "/tmp/downloads", "/var/run/ytdlp", "/", "/mnt/../etc", "/mnt/bad\x7fname"):
             with self.assertRaises(ValueError):
                 validate_download_dir(value)
+
+    def test_storage_status_requires_a_mount_and_writable_directory(self):
+        import tempfile
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as path:
+            with patch("common.validate_download_dir", return_value=path), \\
+                 patch("common.has_storage_mount", return_value=True), \\
+                 patch("common.shutil.disk_usage", return_value=SimpleNamespace(free=2 * 1024 * 1024 * 1024)):
+                status = storage_status(path)
+            self.assertTrue(status["ready"])
+            self.assertTrue(status["mounted"])
+            self.assertTrue(status["writable"])
+        with patch("common.validate_download_dir", return_value="/mnt/missing"), \\
+             patch("common.os.path.isdir", return_value=False):
+            status = storage_status("/mnt/missing")
+        self.assertFalse(status["ready"])
+        self.assertIn("目录不存在", status["reason"])
+
+    def test_file_listing_hides_resume_sidecars_and_returns_newest(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as path:
+            for name in ("older.mp4", "newest.mp4", "newest.mp4.part",
+                         "newest.mp4.ytdl", "newest.mp4.part-Frag5.part", ".hidden"):
+                with open(os.path.join(path, name), "w", encoding="utf-8") as handle:
+                    handle.write(name)
+            os.utime(os.path.join(path, "older.mp4"), (100, 100))
+            os.utime(os.path.join(path, "newest.mp4"), (200, 200))
+            with patch.dict(os.environ, {"YTDLPM_STATE_DIR": os.path.join(path, "state")}):
+                with patch("common.validate_download_dir", return_value=path), \\
+                     patch("common.storage_status", return_value={"ready": True}):
+                    files = list_files(1)
+            self.assertEqual([item["name"] for item in files], ["newest.mp4"])
 
     def test_proxy_allowlist(self):
         self.assertEqual(validate_proxy("socks5h://127.0.0.1:1080"), "socks5h://127.0.0.1:1080")

@@ -65,7 +65,7 @@ jobs:
         run: |
           make package/luci-app-yt-dlp-manager/compile V=s
           make package/qjs-runtime/compile V=s
-          find bin/packages -type f \\( -name 'luci-app-yt-dlp-manager_*.ipk' -o -name 'qjs-runtime_*.ipk' \\) -print -exec sha256sum {} +
+          find bin/packages -type f \( -name 'luci-app-yt-dlp-manager_*.ipk' -o -name 'qjs-runtime_*.ipk' \) -print -exec sha256sum {} +
           test -n "$(find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' -print -quit)"
           test -n "$(find bin/packages -type f -name 'qjs-runtime_*.ipk' -print -quit)"
 

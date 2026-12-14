@@ -5,8 +5,9 @@ import shutil
 import subprocess
 import sys
 import time
+import stat
 
-from common import connect_db, get_config, has_storage_mount, task_log_path, update_task, validate_download_dir, validate_proxy
+from common import connect_db, get_config, has_storage_mount, state_dir, task_log_path, update_task, validate_download_dir, validate_proxy
 
 PROGRESS_PREFIX = "__YTDLPM_PROGRESS__"
 LOG_LIMIT = 1024 * 1024
@@ -29,6 +30,30 @@ def append_log(path, line):
             handle.write(line.rstrip("\n") + "\n")
     except OSError:
         pass
+
+
+def youtube_cookie_file():
+    """Return a validated private YouTube cookie file, if configured."""
+    path = os.path.join(state_dir(), "youtube-cookies.txt")
+    if not os.path.lexists(path):
+        return None
+    if os.path.islink(path):
+        raise RuntimeError("YouTube Cookie 文件不能是符号链接")
+    try:
+        info = os.stat(path, follow_symlinks=False)
+        if not stat.S_ISREG(info.st_mode):
+            raise RuntimeError("YouTube Cookie 路径必须是普通文件")
+        if stat.S_IMODE(info.st_mode) & 0o077:
+            raise RuntimeError("YouTube Cookie 文件权限不安全，请执行 chmod 600")
+        if info.st_size <= 0 or info.st_size > 4 * 1024 * 1024:
+            raise RuntimeError("YouTube Cookie 文件为空或超过 4 MB")
+        with open(path, "rb") as handle:
+            header = handle.readline(256).strip()
+        if header not in (b"# Netscape HTTP Cookie File", b"# HTTP Cookie File"):
+            raise RuntimeError("YouTube Cookie 文件必须使用 Netscape 格式")
+    except OSError as exc:
+        raise RuntimeError("无法读取 YouTube Cookie 文件：" + str(exc))
+    return path
 
 
 def format_selector(quality, ffmpeg_available=True):
@@ -75,6 +100,9 @@ def build_command(task, config, download_dir):
     proxy = validate_proxy(config.get("proxy", ""))
     if proxy:
         command.extend(["--proxy", proxy])
+    cookies = youtube_cookie_file()
+    if cookies:
+        command.extend(["--cookies", cookies])
     command.extend(["--", task["url"]])
     return command
 

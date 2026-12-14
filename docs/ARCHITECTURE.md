@@ -23,7 +23,7 @@ The application does not maintain a website allowlist or disable yt-dlp's Generi
 - General network behavior uses a 45-second socket timeout, bounded HTTP/extractor/fragment retries, exponential retry delays, and the configured fragment concurrency.
 - The tested YouTube player-client selection is passed only through the youtube extractor-argument namespace. Other extractors ignore this setting.
 - QuickJS is added when qjs is installed; it is optional and does not disable other JavaScript runtimes yt-dlp may discover.
-- On YouTube URLs where FFmpeg is absent, the worker selects yt-dlp's native HLS downloader because this path completed the tested VOD on the reference router. It does not force native HLS globally for other websites or live streams.
+- On YouTube URLs where FFmpeg is absent, the worker selects yt-dlp's native HLS downloader because this path completed the tested VOD on the reference router. For other sites, native HLS is not forced on the first attempt; if the default HLS downloader fails specifically because FFmpeg is missing, the worker retries once with native HLS. Live HLS or advanced manifest features may still be unsupported by the native downloader.
 - Without FFmpeg, video selection is restricted to a single muxed audio+video format. Sites exposing only separate adaptive video and audio streams need FFmpeg to merge them. Audio extraction also needs FFmpeg and ffprobe. The application reports this limitation rather than silently producing a video-only file.
 - DRM-protected media is reported as unavailable; the plugin does not attempt to bypass DRM.
 

@@ -14,7 +14,7 @@ class ValidationTests(unittest.TestCase):
     @patch("common.subprocess.run")
     def test_executable_version_allows_slow_python_zipimport_startup(self, run, which):
         run.return_value.returncode = 0
-        run.return_value.stdout = "2026.12.12\\n"
+        run.return_value.stdout = "2026.12.12\n"
 
         result = executable_version("yt-dlp", ["--version"])
 

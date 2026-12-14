@@ -183,3 +183,16 @@ Next: repeat a one-fragment test with `--hls-use-mpegts --test`; capture the dir
 - Keep the warning visible for now; compare `--hls-use-mpegts` as a diagnostic, not as a blocker for the already playable sample.
 - Next: controlled full download at a modest resolution, then 1080p if stable; capture direct yt-dlp exit status and active-download memory/process measurements.
 - Tracking: [GitHub Issue #1 — playback verification](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+
+### Full 360p HLS transfer — speed and memory samples, 2026-12-14
+
+- The first full (non-test) 360p HLS download used format `93-2`, native HLS, `--concurrent-fragments 1`, web_safari, QuickJS, Requests/urllib handlers, and the OpenClash proxy. The supplied sample reached about 2.8%, fragment 23/866.
+- Observed fragment rates were about 13–29 KiB/s; displayed ETA fluctuated around 2.5–3.5 hours. This is an in-progress snapshot, not the final average or final duration.
+- The user reports CPU utilization is low during the sustained download. This suggests a network/request-throughput bottleneck rather than CPU saturation, but the exact bottleneck (CDN, proxy, route, or per-fragment concurrency) is not yet isolated.
+- Memory sample: MemAvailable fell from 277,928 kB to a low of 117,204 kB while QuickJS RSS rose to 158,476 kB; QuickJS VmHWM reached 170,976 kB (~167 MiB). yt-dlp RSS was roughly 65–73 MiB at those samples and VmHWM reached 89,536 kB (~87 MiB).
+- After QuickJS RSS dropped to 39,212 kB and the process exited, MemAvailable recovered to 234,092–282,972 kB. During the later sustained fragment-download samples, yt-dlp RSS was roughly 65–70 MiB. This supports a short-lived memory peak during JavaScript challenge solving, not sustained memory pressure throughout the HLS transfer.
+- SwapFree moved from 237,752 kB to about 234,392 kB and then remained broadly stable. No conclusion about OOM or memory leaks is justified from this sample alone.
+- The current test explicitly set `--concurrent-fragments 1`. yt-dlp supports `-N/--concurrent-fragments` for parallel HLS/DASH fragment downloading (default 1). Next performance experiment: compare concurrency 1 with 3, and then 4 if resource use and reliability permit; run only one task at a time.
+- The full download remains in progress; final status, output size, complete-file integrity, and playback are still unverified.
+- Tracking comment: [GitHub Issue #1 — transfer throughput and memory observations](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+- Documentation: [yt-dlp download options](https://github.com/yt-dlp/yt-dlp#usage-and-options).

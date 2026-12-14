@@ -321,3 +321,37 @@ Current `main` was audited across the package Makefile, LuCI `overview.js`, Pyth
 References: [supported sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md); [Generic extractor FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ); [2026.12.12 options/runtime defaults](https://github.com/yt-dlp/yt-dlp/blob/0a046790f/yt_dlp/options.py); [downloader selection](https://github.com/yt-dlp/yt-dlp/blob/0a046790f/yt_dlp/downloader/__init__.py); [native HLS limitations](https://github.com/yt-dlp/yt-dlp/blob/0a046790f/yt_dlp/downloader/hls.py); [EJS runtime guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS); [cookie FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp).
 
 Detailed discussion: [GitHub Issue #1 — cross-site compatibility review](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+
+## r8 implementation checkpoint — 2026-12-14
+
+Implementation is now staged on branch r8-development. This is a code checkpoint, not a release/acceptance sign-off.
+
+### Implemented in the branch (pending CI and device verification)
+
+- [x] The worker now uses the RE-SS-01-tested YouTube extractor profile: youtube:player_client=web_safari, optional QuickJS, generic retry/backoff, 45-second socket timeout, and native HLS only for YouTube URLs when FFmpeg is absent.
+- [x] Other websites remain URL-agnostic through yt-dlp's normal site extractors and Generic extractor. No site allowlist or global extractor restriction was added.
+- [x] Added fragment_concurrency (default 3, permitted range 1–4), distinct from max_concurrent whole-task concurrency.
+- [x] Removed --no-warnings so yt-dlp warnings are retained in the bounded task log.
+- [x] Declared python3-requests and python3-urllib3 as package runtime dependencies.
+- [x] Added storage readiness checks for existing mounted directories, path confinement, write probes, and free space before saving settings or queueing tasks. No media directory is created by the installer.
+- [x] Hide partial, fragment, hidden and active-download files from the completed-file list; protect resume sidecars and active outputs from the delete API.
+- [x] Added byte-offset log reads, 2-second incremental LuCI log polling, scroll-aware following, and cleanup on modal close or terminal task state.
+- [x] Added environment/storage diagnostics for yt-dlp, QuickJS, Requests, urllib3, FFmpeg/ffprobe, cookie-file status, and mounted storage.
+- [x] Generalized cookie file to /etc/yt-dlp-manager/cookies.txt with the previous youtube-cookies.txt path as a fallback; enforce Netscape format, restrictive mode, and root ownership when run as root.
+- [x] Updated README and architecture documentation for the current r8 design and installation inventory.
+
+### Validation still required
+
+- [ ] Run the Validate source GitHub Actions workflow on the r8 pull request; fix all Python tests and LuCI JavaScript syntax failures.
+- [ ] Run the OpenWrt 24.10.5 aarch64_cortex-a53 SDK build and verify exactly the expected LuCI and optional QuickJS IPKs are produced.
+- [ ] Install r8 on the RE-SS-01 and perform LuCI-only acceptance for settings persistence, storage preflight, live logs, progress, cancellation and resume.
+- [ ] Verify full playback, duration, A/V sync and seeking for the completed 270.58 MiB sample file.
+- [ ] Verify rpcd ACL behavior and cookie permissions on the device.
+- [ ] Confirm that removing the browser view or closing the browser does not interrupt a worker.
+
+### Scope boundaries
+
+- No additional unrelated-video CLI tests are needed before the LuCI acceptance stage.
+- r8 does not yet add a browser-to-PC authenticated file streaming endpoint; downloaded files remain on the configured router storage.
+- FFmpeg remains optional, not a hard dependency. Adaptive stream merging and audio extraction require a compatible FFmpeg/ffprobe installation.
+- Do not tag or publish r8 until CI, SDK build, and target-device LuCI acceptance have passed.

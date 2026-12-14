@@ -57,6 +57,10 @@ def build_command(task, config, download_dir):
     ]
     if not task["playlist"]:
         command.append("--no-playlist")
+    # yt-dlp enables Deno by default, not QuickJS. Explicitly select QuickJS
+    # when the separately packaged qjs runtime is installed on OpenWrt.
+    if shutil.which("qjs"):
+        command.extend(["--js-runtimes", "quickjs"])
     ffmpeg_available = bool(shutil.which("ffmpeg"))
     if task["mode"] == "audio":
         if not ffmpeg_available or not shutil.which("ffprobe"):

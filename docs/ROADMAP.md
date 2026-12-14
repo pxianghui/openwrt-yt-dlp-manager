@@ -131,3 +131,12 @@ No release will be described as production-ready until SDK builds pass, RPC meth
 - Thus native HLS download capability remains untested; this failure is upstream/player-JS transfer before HLS format selection, not evidence that native HLS itself requires FFmpeg or is unsupported.
 - Next: repeat metadata/test-mode extraction with stronger retries and backoff. Consider testing the upstream-reported client list `web_safari,web_embedded,-tv_downgraded`, but validate against this video/account before implementing. Only attempt HLS segment test once format 96-2 is present again.
 - Evidence added to [GitHub Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+
+### Repeated web_safari extraction test — 2026-12-14
+
+- Repeated `-F` with web_safari, socket timeout 45s, retries 10, extractor retries 10. This run had no timeout, IncompleteRead, SSL EOF, or n-challenge-solver failure.
+- QuickJS ran; web_safari player API request completed; HLS m3u8 manifest was retrieved.
+- HLS formats were listed again from 144p to 1080p, including 96-2 (zh-Hant original, estimated ~2.88 GiB) and 95-2 (720p, estimated ~1.55 GiB).
+- HTTPS/SABR formats remain unavailable in this response, but the HLS formats are present.
+- This is a repeatable candidate path, but the HLS formats remain marked Untested. No media fragment has been downloaded yet; next gate is native HLS `--test` on 96-2 with fragment retries and concurrent memory sampling.
+- See [Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1) for detailed acceptance steps.

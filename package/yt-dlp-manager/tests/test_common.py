@@ -45,15 +45,19 @@ class ValidationTests(unittest.TestCase):
         import tempfile
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as path:
-            with patch("common.validate_download_dir", return_value=path), \\
-                 patch("common.has_storage_mount", return_value=True), \\
-                 patch("common.shutil.disk_usage", return_value=SimpleNamespace(free=2 * 1024 * 1024 * 1024)):
+            with (
+                patch("common.validate_download_dir", return_value=path),
+                patch("common.has_storage_mount", return_value=True),
+                patch("common.shutil.disk_usage", return_value=SimpleNamespace(free=2 * 1024 * 1024 * 1024))
+            ):
                 status = storage_status(path)
             self.assertTrue(status["ready"])
             self.assertTrue(status["mounted"])
             self.assertTrue(status["writable"])
-        with patch("common.validate_download_dir", return_value="/mnt/missing"), \\
-             patch("common.os.path.isdir", return_value=False):
+        with (
+            patch("common.validate_download_dir", return_value="/mnt/missing"),
+            patch("common.os.path.isdir", return_value=False)
+        ):
             status = storage_status("/mnt/missing")
         self.assertFalse(status["ready"])
         self.assertIn("目录不存在", status["reason"])
@@ -68,8 +72,10 @@ class ValidationTests(unittest.TestCase):
             os.utime(os.path.join(path, "older.mp4"), (100, 100))
             os.utime(os.path.join(path, "newest.mp4"), (200, 200))
             with patch.dict(os.environ, {"YTDLPM_STATE_DIR": os.path.join(path, "state")}):
-                with patch("common.validate_download_dir", return_value=path), \\
-                     patch("common.storage_status", return_value={"ready": True}):
+                with (
+                    patch("common.validate_download_dir", return_value=path),
+                    patch("common.storage_status", return_value={"ready": True})
+                ):
                     files = list_files(1)
             self.assertEqual([item["name"] for item in files], ["newest.mp4"])
 

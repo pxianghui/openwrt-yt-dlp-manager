@@ -1,5 +1,6 @@
 config core 'main'
 	option download_dir '/mnt/yt-dlp'
 	option max_concurrent '1'
+	option fragment_concurrency '3'
 	option max_history '100'
 	option proxy ''

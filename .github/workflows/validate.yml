@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+    paths:
+      - 'Makefile'
+      - 'package/**'
+      - 'root/**'
+      - 'htdocs/**'
+      - '.github/workflows/validate.yml'
+      - '.github/workflows/build-openwrt-24.10.yml'
   workflow_dispatch:
 
 permissions:

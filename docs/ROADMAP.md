@@ -261,7 +261,7 @@ Current `main` was audited across the package Makefile, LuCI `overview.js`, Pyth
 - [ ] Hide `.part`, fragment partial, and `.ytdl` resume sidecars from the completed-file list; avoid offering deletion of active download artifacts; sort/select the newest files deterministically.
 - [ ] Implement incremental live logs with offsets, close/terminal-state polling cleanup and scroll-aware following.
 - [ ] Handle RPC promise failures consistently; refresh settings from backend save response; add QuickJS, requests/urllib3 and accurate FFmpeg capability status to environment panel.
-- [ ] Decide whether browser-to-PC file retrieval belongs in r8. Current page lists/deletes router files but has no authenticated HTTP download endpoint; if included, design a permission-checked route rather than exposing raw paths.
+- [x] File-transfer design decision: no browser-to-PC HTTP download endpoint is planned. Completed files remain on router-mounted storage and are transferred through separately configured Samba4 or WebDAV services.
 - [ ] Expand tests for YouTube argv/profile, fragment concurrency, storage validation, sidecar filtering, log offsets and settings persistence; current JS check is syntax-only.
 - [ ] Update README/architecture/install documentation from r4/r7 development statements after implementation is finalized.
 
@@ -353,6 +353,6 @@ Implementation is now staged on branch r8-development. This is a code checkpoint
 ### Scope boundaries
 
 - No additional unrelated-video CLI tests are needed before the LuCI acceptance stage.
-- r8 does not yet add a browser-to-PC authenticated file streaming endpoint; downloaded files remain on the configured router storage.
+- Browser-to-PC HTTP streaming is intentionally out of scope, not a pending feature. Completed files remain on configured router storage and are accessed through separately configured Samba4 or WebDAV shares.
 - FFmpeg remains optional, not a hard dependency. Adaptive stream merging and audio extraction require a compatible FFmpeg/ffprobe installation.
 - Do not tag or publish r8 until CI, SDK build, and target-device LuCI acceptance have passed.

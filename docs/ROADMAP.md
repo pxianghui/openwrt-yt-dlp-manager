@@ -84,3 +84,13 @@ No release will be described as production-ready until SDK builds pass, RPC meth
 - [ ] Provide a target-compatible FFmpeg/ffprobe installation path or clearly explain the limitation; verify high-quality stream merging and audio extraction.
 - [ ] Complete a real download on the mounted disk and verify progress, output file listing, cancellation, restart/resume, and log bounds.
 - [ ] Do not publish r8 until the acceptance criteria in GitHub issue #1 have been checked off on the RE-SS-01.
+
+
+### Additional r7 field observation — failed real download and memory concern, 2026-12-14
+
+- The user reports that the latest real download attempt failed again. The exact task record and worker log have not yet been captured; do not infer the failure cause until the latest task log is reviewed.
+- The user reports elevated memory consumption during testing. No idle/active `MemAvailable`, per-process RSS, or peak RSS/HWM measurements are available yet. Diagnose before describing this as a yt-dlp memory leak.
+- r8 must include a memory baseline and attribution for yt-dlp/Python, QuickJS during challenge solving, OpenClash, manager/rpcd, and Linux page cache. Test a single active task first; the router's current configured concurrency is 1.
+- Evaluate conservative download-buffer settings only with before/after RSS and throughput measurements. Current yt-dlp documentation describes a 1024-byte default buffer with adaptive resizing, and DASH/HLS fragment concurrency defaults to 1.
+- Keep memory optimizations evidence-based. Do not impose arbitrary process limits, disable TLS, or sacrifice file integrity. Capture task logs and process memory during the failed download.
+- Tracked in [GitHub Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1) (additional comment dated 2026-12-14).

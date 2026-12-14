@@ -48,7 +48,7 @@ def cookie_file():
         info = os.stat(path, follow_symlinks=False)
         if not stat.S_ISREG(info.st_mode):
             raise RuntimeError("网站 Cookie 路径必须是普通文件")
-        if info.st_uid != 0:
+        if os.geteuid() == 0 and info.st_uid != 0:
             raise RuntimeError("网站 Cookie 文件必须由 root 用户拥有")
         if stat.S_IMODE(info.st_mode) & 0o077:
             raise RuntimeError("网站 Cookie 文件权限不安全，请执行 chmod 600")

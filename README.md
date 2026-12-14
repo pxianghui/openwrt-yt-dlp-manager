@@ -26,8 +26,12 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 - Install the r8 IPKs on the JDCloud RE-SS-01 and verify the LuCI page, UCI settings persistence, storage preflight, live logs, cancellation, and resume.
 - Verify the completed 270.58 MiB sample plays from start to finish with correct duration, A/V sync, and seeking.
 - Confirm cookie redaction, root ownership/mode checks, and rpcd ACL behavior on-device.
-- Consider a permission-checked browser-to-PC file retrieval endpoint separately; r8 currently manages files stored on the router but does not stream them to the browser.
+- File transfer is intentionally handled outside this plugin: keep completed media on the router's mounted storage and access it through an administrator-configured Samba4 share or WebDAV service.
 - Keep FFmpeg optional. Test its merge/audio-extraction path only on a target where a compatible package is available.
+
+## Accessing completed downloads
+
+The plugin manages downloads on the router and lists/deletes completed files. It intentionally does not implement HTTP streaming or browser-to-PC file downloads. Transfer completed media using an existing Samba4 network share or WebDAV service that points to the same mounted storage directory. Configure share permissions and authentication in the respective Samba4/WebDAV service; this plugin does not change those services.
 
 ## Security principles
 

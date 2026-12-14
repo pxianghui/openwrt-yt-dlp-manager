@@ -155,7 +155,7 @@ class WorkerCommandTests(unittest.TestCase):
     def test_execute_command_redacts_sensitive_headers_before_log_write(self, popen, append_log):
         class FakeStream:
             def __iter__(self):
-                return iter(["Cookie: session-secret\\n", "Authorization: Bearer secret-token\\n"])
+                return iter(["Cookie: session-secret\n", "Authorization: Bearer secret-token\n"])
             def close(self):
                 pass
         process = popen.return_value
@@ -163,7 +163,7 @@ class WorkerCommandTests(unittest.TestCase):
         process.wait.return_value = 1
         result = worker.execute_command(["yt-dlp", "--", "https://example.com"], "task-id", "/tmp/task.log")
         self.assertEqual(result[0], 1)
-        persisted = "\\n".join(call.args[1] for call in append_log.call_args_list)
+        persisted = "\n".join(call.args[1] for call in append_log.call_args_list)
         self.assertNotIn("session-secret", persisted)
         self.assertNotIn("secret-token", persisted)
         self.assertEqual(persisted.count("[REDACTED]"), 2)

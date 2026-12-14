@@ -90,6 +90,28 @@ class ManagerApiTests(unittest.TestCase):
         schedule.assert_called_once_with()
         self.assertTrue(result["version_checking"])
 
+    def test_list_includes_active_download_resource_metrics(self):
+        created = manager.api_add({"url": "https://example.com/video"})
+        task_id = created["id"]
+        manager.update_task(task_id, status="running", worker_pid=43212)
+        with patch("manager._read_process_group_usage", return_value={
+            43212: {"cpu_percent": 3.5, "memory_bytes": 12 * 1024 * 1024}
+        }):
+            listed = manager.api_list({"limit": 10})
+        task = next(item for item in listed["tasks"] if item["id"] == task_id)
+        self.assertEqual(task["resource"]["cpu_percent"], 3.5)
+        self.assertEqual(task["resource"]["memory_bytes"], 12 * 1024 * 1024)
+        self.assertNotIn("worker_pid", task)
+
+    def test_system_resource_reader_returns_bounded_values(self):
+        resources = manager._system_resources()
+        self.assertGreaterEqual(resources["cpu_cores"], 1)
+        self.assertGreaterEqual(resources["memory_total_bytes"], 0)
+        self.assertGreaterEqual(resources["memory_used_bytes"], 0)
+        if resources["cpu_percent"] is not None:
+            self.assertGreaterEqual(resources["cpu_percent"], 0.0)
+            self.assertLessEqual(resources["cpu_percent"], 100.0)
+
     def test_rejects_invalid_url_before_inserting(self):
         with self.assertRaises(ValueError):
             manager.api_add({"url": "file:///etc/passwd"})

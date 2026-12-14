@@ -226,11 +226,14 @@ class WorkerRunIntegrationTests(unittest.TestCase):
             }, handle)
         os.environ["YTDLPM_STATE_DIR"] = self.state
         os.environ["YTDLPM_TEST_CONFIG"] = self.config
+        self.storage_check = patch("manager.require_storage_ready", return_value=self.download_dir)
+        self.storage_check.start()
         self.task_id = manager.api_add({"url": "https://example.com/fake-video"})["id"]
 
     def tearDown(self):
         os.environ.pop("YTDLPM_STATE_DIR", None)
         os.environ.pop("YTDLPM_TEST_CONFIG", None)
+        self.storage_check.stop()
         self.temp.cleanup()
 
     @patch("worker.shutil.disk_usage")

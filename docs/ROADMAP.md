@@ -205,3 +205,12 @@ Next: repeat a one-fragment test with `--hls-use-mpegts --test`; capture the dir
 - Next: keep the identical output template and test `--concurrent-fragments 3` against the single-fragment baseline. Check the log for resume behavior and compare throughput, retries, MemAvailable, RSS/HWM and QuickJS peak. Do not run concurrent duplicate jobs.
 - Full download is still incomplete; full-file integrity and playback are not yet verified.
 - Tracking: [GitHub Issue #1 — interrupted N=1 run and N=3 test](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+
+### N=3 retry — TLS EOF while fetching HLS manifest, 2026-12-14
+
+- Before restarting, the user confirmed no old yt-dlp process remained and reported saved resume state: `full360-_EJ7LCsxJsY.mp4.part` (~16.1 MiB), `full360-_EJ7LCsxJsY.mp4.part-Frag49.part` (~217.2 KiB), and `full360-_EJ7LCsxJsY.mp4.ytdl` (70 bytes).
+- The user changed `--concurrent-fragments` to 3 and restarted with the same output template. Webpage, web_safari config, player API, player JS, and QuickJS challenge succeeded.
+- HLS m3u8 information retrieval then failed with `SSL: UNEXPECTED_EOF_WHILE_READING`; yt-dlp subsequently reported `Requested format is not available` and the attempt exited with status 1.
+- This attempt stopped before HLS fragment transfer; it is not an N=3 throughput result and does not implicate concurrency. It is another instance of intermittent TLS EOF in the extraction/manifest path.
+- Preserve the partial/resume files and re-check them after the failed run. Inspect `.ytdl` metadata, then retry the same N=3 script with the identical output path. If manifest TLS EOF recurs, isolate the manifest request/proxy/IPv4 transport before judging concurrency.
+- Tracking: [GitHub Issue #1 — N=3 manifest TLS EOF](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).

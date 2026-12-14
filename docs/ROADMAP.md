@@ -23,13 +23,15 @@
 
 ## Phase 2 — LuCI interface
 - [x] Task creation for videos and playlists.
-- [x] Live progress, speed, size, ETA, and logs.
+- [x] Task-list polling for progress, speed, size, ETA, and task log retrieval.
+- [ ] Live-updating task-log modal (current modal fetches the log only once).
 - [x] Cancel tasks and remove finished task history.
 - [x] List downloaded files and safely delete files.
 - [x] Settings for storage, concurrency, and proxy.
 - [ ] Verify the LuCI page and its operations in a real RE-SS-01 browser session.
 - [ ] Download files through an authenticated, permission-checked endpoint.
-- [ ] Add cookie upload with restrictive permissions.
+- [x] Support a manually supplied Netscape YouTube cookie file with restrictive file-permission checks.
+- [ ] Add an optional LuCI cookie-file upload flow with restrictive permissions.
 - [ ] Add richer format selection and subtitle language controls.
 - [ ] Add Chinese and English translation catalogs.
 
@@ -57,3 +59,28 @@
 ## Release gate
 
 No release will be described as production-ready until SDK builds pass, RPC methods are tested, and a real device confirms background execution, actual downloads, cancellation, storage safety, and recovery after restart.
+
+
+### JDCloud RE-SS-01 — r7 field testing, 2026-12-14
+
+- Installed `luci-app-yt-dlp-manager 0.2.0-r7` and `qjs-runtime 2026.06.04-r1`. `qjs -e 'console.log("QuickJS OK")'` succeeds; the router uses yt-dlp `2026.12.12`.
+- YouTube Netscape cookie file is present at `/etc/yt-dlp-manager/youtube-cookies.txt`, mode `0600`, size about 3.1 KB. It contains 24 YouTube-domain entries, including account-cookie names. yt-dlp logs `Found YouTube account cookies`. Cookie values must never be copied into logs or issue comments.
+- QuickJS is detected and invoked by yt-dlp. The YouTube player n-challenge path can still fail because the player JavaScript response is intermittently truncated (`IncompleteRead` / `SSL: UNEXPECTED_EOF_WHILE_READING`). Increasing normal yt-dlp retry counts did not eliminate the challenge failure.
+- Direct retrieval of the tested `tv-player-ias.js` through the OpenClash HTTP proxy succeeded twice with identical 2,703,758-byte SHA256 output, but failed once of three attempts with an incomplete response. Basic proxy checks succeeded: YouTube robots.txt returned HTTP 200; YouTube and Google generate_204 returned HTTP 204.
+- Despite the n-challenge warning, `yt-dlp -F` returned a usable format list, including separate video and audio streams up to 1080p. With FFmpeg absent, the simulated default `best` selection fell back to progressive format 18 at 640x360.
+- FFmpeg and ffprobe are not installed. Audio extraction is therefore unavailable, and separate high-resolution video/audio streams cannot be merged by the current worker.
+- Storage is healthy: `/dev/sdb1` is mounted at `/mnt/sdb1`; `/mnt/sdb1/yt-dlp` exists with about 433.5 GB free. The configured download path was observed as `/mnt/yt-dlp`, which did not exist. The proxy setting was also observed empty at that diagnostic point, although the router's OpenClash proxy at `127.0.0.1:7890` is reachable. The cause of these setting values and their persistence through LuCI/package upgrades still needs verification.
+- The LuCI task table, status, and file list poll every 5 seconds. The task-log modal fetches logs only once and does not update while left open.
+- An actual media download has not yet been completed on-device. The first attempted task was stopped by the invalid download directory before yt-dlp could start.
+- Next-release tracking issue: [#1 — Close real-device test findings for r8](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+
+## r8 field-test remediation checklist
+
+- [ ] Fix first-run storage configuration and verify LuCI settings persistence across reload and package upgrade; preserve the user's saved proxy and download directory.
+- [ ] Make download-path validation actionable in LuCI and ensure missing disks never cause writes to flash.
+- [ ] Implement incremental live log updates in the task-log modal, including scroll behavior and polling cleanup.
+- [ ] Preserve useful yt-dlp warnings in task logs without exposing cookies or credentials.
+- [ ] Diagnose and improve handling of truncated YouTube player/API responses and n-challenge retries; keep TLS verification enabled.
+- [ ] Provide a target-compatible FFmpeg/ffprobe installation path or clearly explain the limitation; verify high-quality stream merging and audio extraction.
+- [ ] Complete a real download on the mounted disk and verify progress, output file listing, cancellation, restart/resume, and log bounds.
+- [ ] Do not publish r8 until the acceptance criteria in GitHub issue #1 have been checked off on the RE-SS-01.

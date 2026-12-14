@@ -8,6 +8,7 @@ import time
 import stat
 import re
 import urllib.parse
+import signal
 
 from common import connect_db, get_config, has_storage_mount, state_dir, task_log_path, update_task, validate_download_dir, validate_proxy
 
@@ -46,17 +47,19 @@ def cookie_file():
     try:
         info = os.stat(path, follow_symlinks=False)
         if not stat.S_ISREG(info.st_mode):
-            raise RuntimeError("YouTube Cookie 路径必须是普通文件")
+            raise RuntimeError("网站 Cookie 路径必须是普通文件")
+        if info.st_uid != 0:
+            raise RuntimeError("网站 Cookie 文件必须由 root 用户拥有")
         if stat.S_IMODE(info.st_mode) & 0o077:
-            raise RuntimeError("YouTube Cookie 文件权限不安全，请执行 chmod 600")
+            raise RuntimeError("网站 Cookie 文件权限不安全，请执行 chmod 600")
         if info.st_size <= 0 or info.st_size > 4 * 1024 * 1024:
-            raise RuntimeError("YouTube Cookie 文件为空或超过 4 MB")
+            raise RuntimeError("网站 Cookie 文件为空或超过 4 MB")
         with open(path, "rb") as handle:
             header = handle.readline(256).strip()
         if header not in (b"# Netscape HTTP Cookie File", b"# HTTP Cookie File"):
-            raise RuntimeError("YouTube Cookie 文件必须使用 Netscape 格式")
+            raise RuntimeError("网站 Cookie 文件必须使用 Netscape 格式")
     except OSError as exc:
-        raise RuntimeError("无法读取 YouTube Cookie 文件：" + str(exc))
+        raise RuntimeError("无法读取网站 Cookie 文件：" + str(exc))
     return path
 
 
@@ -210,6 +213,7 @@ def run(task_id):
     if shutil.disk_usage(download_dir).free < 100 * 1024 * 1024:
         raise RuntimeError("下载目录剩余空间不足 100 MB")
     path = task_log_path(task_id)
+    ffmpeg_available = bool(shutil.which("ffmpeg"))
     command = build_command(task, config, download_dir)
     update_task(task_id, status="running", worker_pid=os.getpid(), error="")
     append_log(path, "开始下载任务")
@@ -234,14 +238,19 @@ def run(task_id):
     if process.stdout is not None:
         process.stdout.close()
     return_code = process.wait()
-    if return_code == 0:
+    current = read_task(task_id)
+    if current.get("status") == "cancelled" or return_code == -signal.SIGTERM:
+        update_task(task_id, status="cancelled", worker_pid=None,
+                    error="用户取消任务", speed="", eta="")
+        append_log(path, "任务已取消；未删除 .part/.ytdl 恢复文件")
+    elif return_code == 0:
         update_task(task_id, status="completed", progress=100.0,
                     worker_pid=None, error="", speed="", eta="")
         append_log(path, "下载完成")
     else:
+        message = friendly_error(sanitize_log_line(last_line), ffmpeg_available, task["mode"])
         update_task(task_id, status="failed", worker_pid=None,
-                    error=(last_line or "yt-dlp 退出，状态码 {}".format(return_code))[:500],
-                    speed="", eta="")
+                    error=message[:500], speed="", eta="")
         append_log(path, "下载失败，退出状态码：{}".format(return_code))
 
 

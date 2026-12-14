@@ -214,3 +214,12 @@ Next: repeat a one-fragment test with `--hls-use-mpegts --test`; capture the dir
 - This attempt stopped before HLS fragment transfer; it is not an N=3 throughput result and does not implicate concurrency. It is another instance of intermittent TLS EOF in the extraction/manifest path.
 - Preserve the partial/resume files and re-check them after the failed run. Inspect `.ytdl` metadata, then retry the same N=3 script with the identical output path. If manifest TLS EOF recurs, isolate the manifest request/proxy/IPv4 transport before judging concurrency.
 - Tracking: [GitHub Issue #1 — N=3 manifest TLS EOF](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+
+### N=3 resume-state inspection — saved fragment index 48 confirmed, 2026-12-14
+
+- After the N=3 retry failed during HLS manifest retrieval, the user confirmed there was no old yt-dlp process.
+- Preserved files: `full360-_EJ7LCsxJsY.mp4.part` (~16.1 MiB), `full360-_EJ7LCsxJsY.mp4.part-Frag49.part` (~217.2 KiB), and `full360-_EJ7LCsxJsY.mp4.ytdl` (70 bytes).
+- The sidecar JSON contains `downloader.current_fragment.index = 48`. This is the saved zero-based HLS fragment index around fragment 49/866; an incomplete Frag49 partial is also present. Do not delete or edit these files manually.
+- Safe next action: retry `/tmp/run-ytdlp-full360.sh` unchanged (it is already configured for `--concurrent-fragments 3`) with the same output template; yt-dlp must first re-fetch the HLS manifest, then it can consult the sidecar and manage fragment resume.
+- The N=3 throughput comparison remains pending until manifest retrieval succeeds and fragment transfer resumes.
+- Tracking: [GitHub Issue #1 — saved resume state confirmed](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).

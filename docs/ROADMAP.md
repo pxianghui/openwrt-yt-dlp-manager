@@ -174,3 +174,12 @@ No release will be described as production-ready until SDK builds pass, RPC meth
 - Tracking: [GitHub Issue #1 — native HLS first-fragment test](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1#issuecomment-7689635252).
 
 Next: repeat a one-fragment test with `--hls-use-mpegts --test`; capture the direct yt-dlp return code; then perform a controlled full download only after understanding the container warning. End-to-end download acceptance remains open.
+
+### Playback verification of native HLS test sample — 2026-12-14
+
+- The user opened `/mnt/sdb1/yt-dlp/hls-test-_EJ7LCsxJsY.mp4` (about 1.0 MiB, created by `--test`) and confirmed that it plays normally.
+- Combined with the preceding native-HLS log reaching 100%, this confirms a playable first-fragment sample on the RE-SS-01 without FFmpeg. The MPEG-TS-in-MP4 / AAC timestamp warning did not prevent this sample from playing.
+- Scope remains limited to the test sample: full 866-fragment download, complete duration, seek behavior, full-file integrity, and playback of the complete video are still unverified.
+- Keep the warning visible for now; compare `--hls-use-mpegts` as a diagnostic, not as a blocker for the already playable sample.
+- Next: controlled full download at a modest resolution, then 1080p if stable; capture direct yt-dlp exit status and active-download memory/process measurements.
+- Tracking: [GitHub Issue #1 — playback verification](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).

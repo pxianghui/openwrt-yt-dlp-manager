@@ -97,6 +97,7 @@ def get_config():
     defaults = {
         "download_dir": DEFAULT_DOWNLOAD_DIR,
         "max_concurrent": 1,
+        "fragment_concurrency": 3,
         "proxy": "",
         "max_history": 100
     }
@@ -108,7 +109,7 @@ def get_config():
             return defaults
         except (OSError, ValueError):
             pass
-    for key in ("download_dir", "max_concurrent", "proxy", "max_history"):
+    for key in ("download_dir", "max_concurrent", "fragment_concurrency", "proxy", "max_history"):
         try:
             result = subprocess.run(
                 ["uci", "-q", "get", "yt-dlp-manager.main." + key],
@@ -117,7 +118,7 @@ def get_config():
             )
             if result.returncode == 0 and result.stdout.strip():
                 value = result.stdout.strip()
-                defaults[key] = int(value) if key in ("max_concurrent", "max_history") else value
+                defaults[key] = int(value) if key in ("max_concurrent", "fragment_concurrency", "max_history") else value
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
     return defaults
@@ -249,9 +250,90 @@ def task_summary(row):
     return item
 
 
+def storage_status(value, minimum_free=100 * 1024 * 1024):
+    """Describe whether a configured path is safe for media output.
+
+    This function never creates the media directory. A successful write probe
+    is created with O_EXCL and immediately removed to detect read-only mounts.
+    """
+    result = {
+        "path": value if isinstance(value, str) else "",
+        "ready": False,
+        "exists": False,
+        "mounted": False,
+        "writable": False,
+        "free_bytes": 0,
+        "reason": ""
+    }
+    try:
+        path = validate_download_dir(value)
+    except (TypeError, ValueError) as exc:
+        result["reason"] = str(exc)
+        return result
+    result["path"] = path
+    if os.path.islink(path) or not os.path.isdir(path) or os.path.realpath(path) != path:
+        result["reason"] = "下载目录不存在或不是安全的真实目录；请先挂载磁盘并手动创建目录"
+        return result
+    result["exists"] = True
+    result["mounted"] = has_storage_mount(path)
+    if not result["mounted"]:
+        result["reason"] = "下载目录所在路径没有检测到实际挂载的 /mnt 或 /media 存储设备"
+        return result
+    probe = os.path.join(path, ".yt-dlp-manager-write-test-" + str(os.getpid()) + "-" + uuid.uuid4().hex)
+    descriptor = None
+    try:
+        descriptor = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        os.close(descriptor)
+        descriptor = None
+        os.unlink(probe)
+        result["writable"] = True
+    except OSError:
+        if descriptor is not None:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+        try:
+            os.unlink(probe)
+        except OSError:
+            pass
+        result["reason"] = "下载目录不可写或存储设备以只读方式挂载"
+        return result
+    try:
+        result["free_bytes"] = int(shutil.disk_usage(path).free)
+    except OSError as exc:
+        result["reason"] = "无法读取存储空间：" + str(exc)
+        return result
+    if result["free_bytes"] < minimum_free:
+        result["reason"] = "下载目录剩余空间不足 100 MB"
+        return result
+    result["ready"] = True
+    return result
+
+
+def require_storage_ready(value, minimum_free=100 * 1024 * 1024):
+    status = storage_status(value, minimum_free)
+    if not status["ready"]:
+        raise ValueError(status["reason"] or "下载存储尚未就绪")
+    return status["path"]
+
+
 def list_files(limit=200):
     config = get_config()
     root = validate_download_dir(config.get("download_dir", DEFAULT_DOWNLOAD_DIR))
+    if not storage_status(root)["ready"]:
+        return []
+    try:
+        maximum = max(1, min(int(limit), 500))
+    except (TypeError, ValueError):
+        maximum = 200
+    active_names = set()
+    try:
+        with connect_db() as db:
+            for row in db.execute("SELECT filename FROM tasks WHERE status IN ('queued','running') AND filename != ''"):
+                active_names.add(os.path.basename(row["filename"]))
+    except (OSError, sqlite3.Error):
+        pass
     result = []
     try:
         entries = os.scandir(root)
@@ -259,32 +341,22 @@ def list_files(limit=200):
         return result
     with entries:
         for entry in entries:
-            if len(result) >= max(1, min(int(limit), 500)):
-                break
+            name = entry.name
+            # yt-dlp resume data is operational state, not a completed media
+            # file. Never expose it as a deletable item in LuCI.
+            if (name.startswith(".") or name.endswith((".part", ".ytdl")) or
+                    ".part-Frag" in name or name in active_names):
+                continue
             try:
                 if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
                     continue
                 info = entry.stat(follow_symlinks=False)
                 result.append({
-                    "name": entry.name,
+                    "name": name,
                     "size": info.st_size,
                     "modified": int(info.st_mtime)
                 })
             except OSError:
                 continue
-    result.sort(key=lambda item: item["modified"], reverse=True)
-    return result
-
-
-def executable_version(binary, args):
-    path = shutil.which(binary)
-    if not path:
-        return {"installed": False, "version": ""}
-    try:
-        result = subprocess.run([path] + args, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True,
-                                timeout=EXECUTABLE_VERSION_TIMEOUT, check=False)
-        return {"installed": result.returncode == 0,
-                "version": result.stdout.strip()[:120]}
-    except (OSError, subprocess.SubprocessError):
-        return {"installed": False, "version": ""}
+    result.sort(key=lambda item: (item["modified"], item["name"]), reverse=True)
+    return result[:maximum]

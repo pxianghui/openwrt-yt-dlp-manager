@@ -1,11 +1,11 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=LuCI support for yt-dlp Manager
-LUCI_DEPENDS:=+luci-base +rpcd +python3-light +python3-sqlite3
+LUCI_DEPENDS:=+luci-base +rpcd +python3-light +python3-sqlite3 +python3-urllib +python3-uuid
 LUCI_PKGARCH:=all
 PKG_NAME:=luci-app-yt-dlp-manager
 PKG_VERSION:=0.2.0
-PKG_RELEASE:=3
+PKG_RELEASE:=4
 
 include $(INCLUDE_DIR)/package.mk
 

@@ -44,6 +44,24 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 
 The router must provide compatible `python3-light`, `python3-sqlite3`, `python3-urllib`, and `python3-uuid` packages from its configured feeds. Install `yt-dlp` separately and ensure its executable is available in `PATH`; it is deliberately not a hard package dependency because availability varies across firmware vendors and feed snapshots. FFmpeg is optional and needed for audio extraction. Vendor firmware feeds may differ from upstream and must provide compatible packages.
 
+For YouTube, the official zipimport `yt-dlp` executable bundles the EJS challenge scripts, but still needs a supported external JavaScript runtime. The reference build workflow also produces a separate `qjs-runtime` IPK for the target `aarch64_cortex-a53` musl ABI. When `/usr/bin/qjs` is present, the download worker automatically passes `--js-runtimes quickjs`.
+
+### Optional YouTube cookies
+
+For YouTube requests that require account authentication or trigger a bot check, an administrator may supply a Netscape-format cookie file manually. Upload it with SCP/WinSCP to:
+
+```text
+/etc/yt-dlp-manager/youtube-cookies.txt
+```
+
+Then restrict its permissions:
+
+```sh
+chmod 600 /etc/yt-dlp-manager/youtube-cookies.txt
+```
+
+The worker validates that the file is a regular file, has a Netscape cookie header, is no larger than 4 MiB, and is not accessible to group/other users before passing it to yt-dlp. Cookie contents are never displayed by the LuCI page or written to task logs. Cookies are login credentials: do not upload them to GitHub, share them, or expose them in support logs. YouTube may restrict accounts used with automated downloads; use account cookies only when necessary and keep request rates low.
+
 The SDK workflow intentionally builds only this LuCI application IPK. It does not compile yt-dlp or its full runtime dependency tree: doing so pulled unrelated native dependencies (including glib2) into the cross-build and failed due to host/target libc header contamination. Runtime dependencies are declared in the package metadata and must be installed from the router's matching feed.
 
 ## Build

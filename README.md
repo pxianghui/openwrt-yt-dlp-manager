@@ -48,7 +48,7 @@ FFmpeg and ffprobe are optional. They enable merging separate adaptive video/aud
 
 For YouTube, the official zipimport yt-dlp executable bundles the EJS challenge scripts but needs a supported external JavaScript runtime. The reference build workflow produces a separate qjs-runtime IPK for the aarch64_cortex-a53 musl ABI baseline. When /usr/bin/qjs is present, the worker adds --js-runtimes quickjs without disabling other yt-dlp JavaScript runtimes.
 
-The worker passes youtube:player_client=web_safari in the YouTube extractor-argument namespace. This does not change unrelated site extractors. For YouTube URLs without FFmpeg, native HLS is selected based on the successful device test. The application does not force native HLS for unrelated sites or live streams.
+The worker passes youtube:player_client=web_safari in the YouTube extractor-argument namespace. This does not change unrelated site extractors. For YouTube URLs without FFmpeg, native HLS is selected based on the successful device test. The application does not force native HLS for unrelated sites or live streams. For another website, if a download fails specifically because the HLS downloader cannot find FFmpeg, the worker retries once with the native HLS downloader. Live HLS or advanced manifest features may still be unsupported by the native downloader.
 
 ### Optional website cookies
 

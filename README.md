@@ -2,33 +2,32 @@
 
 A standalone LuCI application for managing yt-dlp downloads on OpenWrt and ImmortalWrt.
 
-> **Development status:** the backend foundation and first LuCI dashboard are implemented, and reference IPK r4 has passed the official OpenWrt 24.10.5 `aarch64_cortex-a53` SDK build. Package installation, Python dependencies, procd manager startup, and a basic ubus status call have now been verified on a JDCloud RE-SS-01 running ImmortalWrt SNAPSHOT (revision `r0-c2c5ad6`). Actual media downloads, cancellation, restart/resume, mounted-storage confinement, and non-root ACL behavior remain unverified. This is not a production release.
+> **Development status (r8 in progress):** the r7 package installed on a JDCloud RE-SS-01 running ImmortalWrt SNAPSHOT r0-c2c5ad6. On that device, a YouTube VOD HLS download completed without FFmpeg (270.58 MiB; yt-dlp exit code 0); full-file playback and integrity have not yet been confirmed. The r8 branch now integrates the tested YouTube request profile into the worker, adds general multi-site retry settings, storage preflight checks, incremental logs, runtime diagnostics, and safer file listing. CI and target-IPK build are still pending. Do not treat this development branch as a production release.
 
 ## Current implementation
 
 - Procd-supervised manager service and independent download workers.
-- SQLite task metadata stored persistently under `/etc/yt-dlp-manager`.
+- SQLite task metadata stored persistently under /etc/yt-dlp-manager.
 - rpcd executable plugin with a narrow ubus method allowlist.
-- URL, format, proxy, queue-size, and concurrency validation.
+- URL, format, proxy, queue-size, task-concurrency, and HLS/DASH fragment-concurrency validation.
 - yt-dlp launched with an argv array, never through a shell command string.
-- Optional FFmpeg check for audio extraction.
-- Bounded task logs, free-space checks, and mounted-storage guard.
-- LuCI dashboard for adding tasks, progress, task logs, settings, and file listing/deletion.
+- Namespaced YouTube player-client profile; unrelated site extractors remain yt-dlp-managed.
+- Generic socket timeout, retry/backoff, and configurable fragment concurrency.
+- Optional QuickJS integration that does not disable other yt-dlp JavaScript runtimes.
+- Generic Netscape cookie jar with strict permissions and legacy YouTube-cookie filename fallback.
+- Bounded task logs with incremental offsets, authentication-header redaction, free-space checks, and mounted-storage/write preflight checks.
+- LuCI dashboard for adding tasks, progress, live task logs, runtime/storage status, settings, and completed-file listing/deletion.
 - Backend unit tests and GitHub Actions source validation.
-- Initial real-device installation and ubus status smoke test on JDCloud RE-SS-01.
+- r7 real-device installation and one complete YouTube VOD HLS download on JDCloud RE-SS-01.
 
-## Planned features
+## Remaining r8 acceptance work
 
-- Verify actual video and audio downloads on the target router.
-- Verify cancellation and restart/resume behavior on-device.
-- Verify mounted-storage detection and path confinement on-device.
-- Verify rpcd ACL behavior with non-root LuCI sessions.
-- Download-file retrieval through a permission-checked endpoint.
-- User-supplied cookie upload with restrictive permissions.
-- More detailed playlist and format selection.
-- Chinese and English translation catalogs.
-- Low-memory and low-storage behavior tests.
-- Build against the target ImmortalWrt/OpenWrt IPQ60xx SDK.
+- Run Python unit tests, LuCI JavaScript syntax validation, and package build CI on the r8 branch.
+- Install the r8 IPKs on the JDCloud RE-SS-01 and verify the LuCI page, UCI settings persistence, storage preflight, live logs, cancellation, and resume.
+- Verify the completed 270.58 MiB sample plays from start to finish with correct duration, A/V sync, and seeking.
+- Confirm cookie redaction, root ownership/mode checks, and rpcd ACL behavior on-device.
+- Consider a permission-checked browser-to-PC file retrieval endpoint separately; r8 currently manages files stored on the router but does not stream them to the browser.
+- Keep FFmpeg optional. Test its merge/audio-extraction path only on a target where a compatible package is available.
 
 ## Security principles
 
@@ -36,39 +35,49 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 2. Closing the browser does not stop the manager or its workers.
 3. URLs and options are validated and passed as separate argv elements.
 4. No arbitrary yt-dlp arguments or shell commands are accepted.
-5. Media output is restricted to an existing mounted directory under `/mnt` or `/media`; the service will not silently write media to flash overlay.
-6. Cookies will be explicitly supplied by the administrator; browser cookies and account credentials are never collected.
+5. Media output is restricted to an existing mounted directory under /mnt or /media; the service will not silently write media to flash overlay.
+6. Cookie files are explicitly supplied by the administrator, stored with restrictive permissions, and never displayed or logged.
 7. Task count, concurrency, and log size are bounded.
+8. Temporary .part/.ytdl resume data is hidden from the completed-file list and cannot be deleted through the file API.
 
 ## Runtime dependencies
 
-The router must provide compatible `python3-light`, `python3-sqlite3`, `python3-urllib`, and `python3-uuid` packages from its configured feeds. Install `yt-dlp` separately and ensure its executable is available in `PATH`; it is deliberately not a hard package dependency because availability varies across firmware vendors and feed snapshots. FFmpeg is optional and needed for audio extraction. Vendor firmware feeds may differ from upstream and must provide compatible packages.
+The router must provide compatible python3-light, python3-sqlite3, python3-urllib, python3-uuid, python3-requests, and python3-urllib3 packages from its configured feeds. Install a compatible yt-dlp executable separately and ensure it is available in PATH; it is deliberately not bundled because availability varies across firmware vendors and feed snapshots.
 
-For YouTube, the official zipimport `yt-dlp` executable bundles the EJS challenge scripts, but still needs a supported external JavaScript runtime. The reference build workflow also produces a separate `qjs-runtime` IPK for the target `aarch64_cortex-a53` musl ABI. When `/usr/bin/qjs` is present, the download worker automatically passes `--js-runtimes quickjs`.
+FFmpeg and ffprobe are optional. They enable merging separate adaptive video/audio streams, audio extraction/conversion, and some HLS workflows. Without them, the worker requests a single muxed audio+video format and provides an actionable error when a site exposes only separate streams.
 
-### Optional YouTube cookies
+For YouTube, the official zipimport yt-dlp executable bundles the EJS challenge scripts but needs a supported external JavaScript runtime. The reference build workflow produces a separate qjs-runtime IPK for the aarch64_cortex-a53 musl ABI baseline. When /usr/bin/qjs is present, the worker adds --js-runtimes quickjs without disabling other yt-dlp JavaScript runtimes.
 
-For YouTube requests that require account authentication or trigger a bot check, an administrator may supply a Netscape-format cookie file manually. Upload it with SCP/WinSCP to:
+The worker passes youtube:player_client=web_safari in the YouTube extractor-argument namespace. This does not change unrelated site extractors. For YouTube URLs without FFmpeg, native HLS is selected based on the successful device test. The application does not force native HLS for unrelated sites or live streams.
 
-```text
-/etc/yt-dlp-manager/youtube-cookies.txt
-```
+### Optional website cookies
+
+For sites that require login or authentication, an administrator may supply a Netscape-format cookie file manually. Upload it with SCP/WinSCP to:
+
+    /etc/yt-dlp-manager/cookies.txt
 
 Then restrict its permissions:
 
-```sh
-chmod 600 /etc/yt-dlp-manager/youtube-cookies.txt
-```
+    chmod 600 /etc/yt-dlp-manager/cookies.txt
 
-The worker validates that the file is a regular file, has a Netscape cookie header, is no larger than 4 MiB, and is not accessible to group/other users before passing it to yt-dlp. Cookie contents are never displayed by the LuCI page or written to task logs. Cookies are login credentials: do not upload them to GitHub, share them, or expose them in support logs. YouTube may restrict accounts used with automated downloads; use account cookies only when necessary and keep request rates low.
+The worker validates the file type, Netscape header, 4 MiB maximum size, restrictive permissions, and root ownership when running as root. For migration, youtube-cookies.txt remains a fallback when cookies.txt is absent. Browser-wide exports may include credentials for many sites; review the export carefully and never commit or share it. Cookie contents and authentication header values are redacted from task logs.
 
-The SDK workflow intentionally builds only this LuCI application IPK. It does not compile yt-dlp or its full runtime dependency tree: doing so pulled unrelated native dependencies (including glib2) into the cross-build and failed due to host/target libc header contamination. Runtime dependencies are declared in the package metadata and must be installed from the router's matching feed.
+## Install packages
+
+The reference workflow builds two IPKs:
+
+1. luci-app-yt-dlp-manager_0.2.0-r8_all.ipk — architecture-independent LuCI application and backend.
+2. qjs-runtime_2026.06.04-r1_aarch64_cortex-a53.ipk — optional target-specific QuickJS runtime; requires a compatible libatomic package.
+
+yt-dlp is installed separately. The LuCI package declares Python runtime dependencies, which are resolved from the router's configured feeds. Cookies are per-router credentials and are never part of an IPK. FFmpeg/ffprobe remain optional packages.
+
+The LuCI application package uses architecture all and is portable across compatible OpenWrt/ImmortalWrt systems. The QuickJS binary is not universal across all aarch64 devices: verify opkg print-architecture, libc/ABI family, libatomic availability, and feed compatibility before installing it on another router. The reference build uses the official OpenWrt 24.10.5 qualcommax/ipq807x SDK as the aarch64_cortex-a53 ABI baseline.
 
 ## Build
 
-Copy this repository into an OpenWrt build tree as a package directory, select `luci-app-yt-dlp-manager` in menuconfig, and build it. The package requires the Python runtime modules listed above from the selected feed. Install a compatible `yt-dlp` executable separately before creating download tasks.
+Copy this repository into an OpenWrt build tree as a package directory, select luci-app-yt-dlp-manager in menuconfig, and build it. Install a compatible yt-dlp executable separately before creating tasks.
 
-GitHub Actions builds a reference IPK against the official OpenWrt 24.10.5 qualcommax/ipq807x SDK, which uses the `aarch64_cortex-a53` package architecture. This is an architecture/ABI baseline, not a guarantee of binary compatibility with every ImmortalWrt vendor snapshot. The IPK build does not prove that all runtime dependencies are available on a particular router.
+GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The package build workflow produces the LuCI and QuickJS IPKs; a successful CI build does not prove compatibility with every vendor snapshot or feed.
 
 ## License
 

@@ -114,3 +114,11 @@ No release will be described as production-ready until SDK builds pass, RPC meth
 - Next tests: force `web_safari` alone (check HLS formats) and `tv_samsung` alone with the existing cookie file; only evaluate adding a PO Token provider after measuring its RAM/process/storage cost.
 - References: [yt-dlp Issue #17389](https://github.com/yt-dlp/yt-dlp/issues/17389), [PR #18135](https://github.com/yt-dlp/yt-dlp/pull/18135), [official PO Token guide](https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide).
 - Detailed evidence added to [GitHub Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+
+### web_safari HLS format discovery — 2026-12-14
+
+- A metadata-only test with `--extractor-args "youtube:player_client=web_safari" -F` returned HLS/m3u8 formats from 144p through 1080p. 1080p is format 96-0/96-1/96-2 (estimated ~2.88 GiB); 720p is 95-* (estimated ~1.55 GiB). The -2 variants are marked Traditional Chinese/original in the output.
+- Format 18 remains progressive MP4 640x360. The web_safari formats include both video and audio codecs; likely muxed, but must verify with an actual sample download.
+- QuickJS ran without a terminal challenge-solving failure. Some web_safari HTTPS formats were omitted because YouTube forced SABR, but HLS manifest retrieval succeeded. PO Token warnings in this output concern some subtitle languages, not the displayed HLS formats.
+- HLS rows are marked Untested and their sizes are estimates. Next test is a test-mode native HLS sample using format 96-2 with `--downloader m3u8:native --test`, saved to the external disk. Only after success should worker client selection be changed to prefer web_safari for tested compatible VOD.
+- Evidence and next tests added to [Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).

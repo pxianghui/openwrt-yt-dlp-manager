@@ -83,6 +83,65 @@ class WorkerCommandTests(unittest.TestCase):
                     worker.build_command(task, {"proxy": ""}, "/mnt/disk/videos")
 
     @patch("worker.shutil.which")
+    def test_common_retry_profile_and_fragment_concurrency_are_applied(self, which):
+        which.side_effect = lambda name: "/usr/bin/yt-dlp" if name == "yt-dlp" else None
+        task = {
+            "url": "https://example.org/video", "mode": "video",
+            "quality": "best", "playlist": 0, "subtitles": 0,
+            "thumbnail": 0, "audio_format": "mp3"
+        }
+        command = worker.build_command(task, {"proxy": "", "fragment_concurrency": 4}, "/mnt/disk/videos")
+        self.assertEqual(command[command.index("--socket-timeout") + 1], "45")
+        self.assertEqual(command[command.index("--concurrent-fragments") + 1], "4")
+        self.assertEqual(command[command.index("--retries") + 1], "10")
+        self.assertEqual(command[command.index("--extractor-retries") + 1], "10")
+        self.assertEqual(command[command.index("--fragment-retries") + 1], "10")
+        self.assertNotIn("--no-warnings", command)
+
+    @patch("worker.shutil.which")
+    def test_youtube_profile_is_namespaced_and_native_hls_is_not_global(self, which):
+        which.side_effect = lambda name: "/usr/bin/yt-dlp" if name == "yt-dlp" else None
+        common = {
+            "mode": "video", "quality": "360", "playlist": 0,
+            "subtitles": 0, "thumbnail": 0, "audio_format": "mp3"
+        }
+        youtube = worker.build_command(dict(common, url="https://www.youtube.com/watch?v=example"), {}, "/mnt/disk/videos")
+        other = worker.build_command(dict(common, url="https://video.example.org/watch/1"), {}, "/mnt/disk/videos")
+        self.assertIn("youtube:player_client=web_safari", youtube)
+        self.assertIn("--downloader", youtube)
+        self.assertEqual(youtube[youtube.index("--downloader") + 1], "m3u8:native")
+        self.assertIn("youtube:player_client=web_safari", other)
+        self.assertNotIn("--downloader", other)
+
+    @patch("worker.shutil.which")
+    def test_youtube_native_hls_is_not_forced_when_ffmpeg_is_installed(self, which):
+        which.side_effect = lambda name: {
+            "yt-dlp": "/usr/bin/yt-dlp",
+            "ffmpeg": "/usr/bin/ffmpeg",
+            "ffprobe": "/usr/bin/ffprobe"
+        }.get(name)
+        task = {
+            "url": "https://youtu.be/example", "mode": "video",
+            "quality": "best", "playlist": 0, "subtitles": 0,
+            "thumbnail": 0, "audio_format": "mp3"
+        }
+        command = worker.build_command(task, {}, "/mnt/disk/videos")
+        self.assertNotIn("--downloader", command)
+
+    def test_log_redaction_removes_cookie_and_authorization_values(self):
+        line = "Cookie: session-secret; Authorization: Bearer secret-token"
+        sanitized = worker.sanitize_log_line(line)
+        self.assertNotIn("session-secret", sanitized)
+        self.assertNotIn("secret-token", sanitized)
+        self.assertIn("[REDACTED]", sanitized)
+
+    def test_format_and_site_failure_messages_are_actionable(self):
+        message = worker.friendly_error("ERROR: Requested format is not available", False, "video")
+        self.assertIn("FFmpeg", message)
+        self.assertIn("合并", message)
+        self.assertIn("DRM", worker.friendly_error("DRM protected media", False, "video"))
+
+    @patch("worker.shutil.which")
     def test_video_without_ffmpeg_uses_single_muxed_format(self, which):
         which.side_effect = lambda name: "/usr/bin/yt-dlp" if name == "yt-dlp" else None
         task = {

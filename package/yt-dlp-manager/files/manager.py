@@ -82,7 +82,7 @@ def api_status():
         "requests": _VERSION_CACHE["requests"],
         "urllib3": _VERSION_CACHE["urllib3"],
         "cookies": _cookie_status(),
-        "storage": storage_status(config.get("download_dir")),
+        "storage": storage_status(config.get("download_dir"), probe_write=False),
         "counts": counts
     }
 
@@ -174,7 +174,7 @@ def api_settings():
     config["max_concurrent"] = max(1, min(int(config.get("max_concurrent", 1)), 3))
     config["fragment_concurrency"] = max(1, min(int(config.get("fragment_concurrency", 3)), 4))
     config["proxy"] = config.get("proxy", "")
-    return {"settings": config, "storage": storage_status(config["download_dir"])}
+    return {"settings": config, "storage": storage_status(config["download_dir"], probe_write=False)}
 
 
 def api_add(params):

@@ -12,6 +12,12 @@ on:
       - '.github/workflows/build-openwrt-24.10.yml'
   pull_request:
     branches: [main]
+    paths:
+      - 'Makefile'
+      - 'package/**'
+      - 'root/**'
+      - 'htdocs/**'
+      - '.github/workflows/build-openwrt-24.10.yml'
   workflow_dispatch:
 
 permissions:
@@ -70,6 +76,30 @@ jobs:
           find bin/packages -type f \( -name 'luci-app-yt-dlp-manager_*.ipk' -o -name 'qjs-runtime_*.ipk' \) -print -exec sha256sum {} +
           test -n "$(find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' -print -quit)"
           test -n "$(find bin/packages -type f -name 'qjs-runtime_*.ipk' -print -quit)"
+
+      - name: Verify exactly two IPKs and their architecture/dependencies
+        working-directory: ${{ runner.temp }}/openwrt-sdk
+        run: |
+          APP_COUNT="$(find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' | wc -l)"
+          QJS_COUNT="$(find bin/packages -type f -name 'qjs-runtime_*.ipk' | wc -l)"
+          test "$APP_COUNT" -eq 1
+          test "$QJS_COUNT" -eq 1
+          APP_IPK="$(find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' -print -quit)"
+          QJS_IPK="$(find bin/packages -type f -name 'qjs-runtime_*.ipk' -print -quit)"
+          TMP="$(mktemp -d)"
+          mkdir -p "$TMP/app" "$TMP/qjs"
+          tar -xzf "$APP_IPK" -C "$TMP/app"
+          tar -xzf "$QJS_IPK" -C "$TMP/qjs"
+          tar -xOzf "$TMP/app/control.tar.gz" ./control > "$TMP/app.control"
+          tar -xOzf "$TMP/qjs/control.tar.gz" ./control > "$TMP/qjs.control"
+          grep -Fx 'Architecture: all' "$TMP/app.control"
+          grep -Fx 'Version: 0.2.0-r8' "$TMP/app.control"
+          grep -F 'python3-requests' "$TMP/app.control"
+          grep -F 'python3-urllib3' "$TMP/app.control"
+          grep -Fx 'Architecture: aarch64_cortex-a53' "$TMP/qjs.control"
+          grep -Fx 'Version: 2026.06.04-r1' "$TMP/qjs.control"
+          grep -F 'libatomic' "$TMP/qjs.control"
+          echo "Verified exactly two IPKs: architecture-independent LuCI app + target-specific QuickJS runtime."
 
       - name: Verify packaged post-install script
         working-directory: ${{ runner.temp }}/openwrt-sdk

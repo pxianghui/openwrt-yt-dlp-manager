@@ -94,3 +94,13 @@ No release will be described as production-ready until SDK builds pass, RPC meth
 - Evaluate conservative download-buffer settings only with before/after RSS and throughput measurements. Current yt-dlp documentation describes a 1024-byte default buffer with adaptive resizing, and DASH/HLS fragment concurrency defaults to 1.
 - Keep memory optimizations evidence-based. Do not impose arbitrary process limits, disable TLS, or sacrifice file integrity. Capture task logs and process memory during the failed download.
 - Tracked in [GitHub Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1) (additional comment dated 2026-12-14).
+
+
+### Latest failed task and memory snapshot — 2026-12-14
+
+- Latest task `b2f05274-611f-44d1-84ae-8165e5475662` failed at 0% before media transfer with `ERROR: [youtube] _EJ7LCsxJsY: The page needs to be reloaded.`; its log explicitly shows `Downloading tv downgraded player API JSON` and `Downloading player b6fad11a-tv`.
+- This matches upstream yt-dlp issue [#17389](https://github.com/yt-dlp/yt-dlp/issues/17389). The upstream source tag `2026.12.12` still defines authenticated defaults as `('tv_downgraded', 'web')`. A contributor/maintainer workaround in the issue recommends `--extractor-args "youtube:player_client=default,web_embedded"`, confirmed for VOD by the issue author at that time. This must be tested on the RE-SS-01 before integrating into the worker; also compare excluding `tv_downgraded`.
+- Post-failure memory snapshot: MemTotal 919,040 kB; MemFree 217,964 kB; MemAvailable 347,808 kB (~340 MiB); Buffers 38,612 kB; Cached 115,936 kB; SReclaimable 42,556 kB. SwapTotal 458,748 kB; SwapFree 234,316 kB (about 219 MiB allocated). No OOM/killed-process messages appeared in dmesg.
+- Process RSS / VmHWM (kB): Clash 79,984 / 141,760; dockerd 27,636 / 75,176; cloudflared 25,644 / 41,680; containerd 15,736 / 48,928; plugin manager Python 13,240 / 19,292.
+- No yt-dlp/worker/QuickJS process was present at sampling time because the task had exited. Thus this does not represent active-download peak memory. Current evidence does not indicate an OOM event or prove the plugin caused high memory usage; collect an active-task snapshot and swap activity before changing memory parameters.
+- Details and raw figures are tracked in [GitHub Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).

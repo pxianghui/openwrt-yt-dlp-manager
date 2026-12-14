@@ -81,7 +81,8 @@ class ManagerApiTests(unittest.TestCase):
     def test_status_schedules_version_detection_without_waiting_for_it(self):
         config = {"download_dir": "/mnt/test-media"}
         with (
-            patch("manager._schedule_version_refresh", return_value=True) as schedule,
+            patch("manager._schedule_version_refresh") as schedule,
+            patch.dict(manager._VERSION_CACHE, {"refreshing": True}),
             patch("manager.get_config", return_value=config),
             patch("manager.storage_status", return_value={"ready": True})
         ):

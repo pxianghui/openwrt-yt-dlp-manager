@@ -128,6 +128,21 @@ class WorkerCommandTests(unittest.TestCase):
         command = worker.build_command(task, {}, "/mnt/disk/videos")
         self.assertNotIn("--downloader", command)
 
+    def test_generic_hls_fallback_is_triggered_only_for_missing_ffmpeg(self):
+        self.assertTrue(worker.missing_ffmpeg_error("ERROR: ffmpeg not found"))
+        self.assertTrue(worker.missing_ffmpeg_error("FFmpeg is not installed"))
+        self.assertFalse(worker.missing_ffmpeg_error("HTTP Error 403: Forbidden"))
+        self.assertFalse(worker.missing_ffmpeg_error("ffmpeg exited with code 1"))
+
+    def test_native_hls_fallback_options_are_before_url_separator(self):
+        command = ["yt-dlp", "--format", "best", "--", "https://video.example/watch"]
+        fallback = worker.native_hls_fallback_command(command)
+        self.assertEqual(
+            fallback,
+            ["yt-dlp", "--format", "best", "--downloader", "m3u8:native",
+             "--", "https://video.example/watch"]
+        )
+
     def test_log_redaction_removes_cookie_and_authorization_values(self):
         line = "Cookie: session-secret; Authorization: Bearer secret-token"
         sanitized = worker.sanitize_log_line(line)
@@ -235,6 +250,37 @@ class WorkerRunIntegrationTests(unittest.TestCase):
         os.environ.pop("YTDLPM_TEST_CONFIG", None)
         self.storage_check.stop()
         self.temp.cleanup()
+
+    @patch("worker.append_log")
+    @patch("worker.update_task")
+    @patch("worker.read_task")
+    @patch("worker.execute_command", side_effect=[(1, "ERROR: ffmpeg not found"), (0, "download complete")])
+    @patch("worker.build_command", return_value=["yt-dlp", "--format", "best", "--", "https://video.example/watch"])
+    @patch("worker.task_log_path", return_value="/tmp/fake-ytdlp-manager.log")
+    @patch("worker.shutil.disk_usage")
+    @patch("worker.has_storage_mount", return_value=True)
+    @patch("worker.validate_download_dir")
+    @patch("worker.shutil.which")
+    @patch("worker.get_config", return_value={"download_dir": "/mnt/test-media"})
+    def test_run_retries_generic_hls_with_native_downloader_when_ffmpeg_is_missing(
+            self, get_config, which, validate_dir, mounted, disk_usage,
+            task_log_path, build_command, execute_command, read_task, update_task, append_log):
+        from types import SimpleNamespace
+        which.side_effect = lambda name: "/usr/bin/yt-dlp" if name == "yt-dlp" else None
+        validate_dir.return_value = self.download_dir
+        disk_usage.return_value = SimpleNamespace(free=2 * 1024 * 1024 * 1024)
+        read_task.side_effect = [
+            {"url": "https://video.example/watch", "mode": "video", "playlist": 0},
+            {"status": "running"}
+        ]
+
+        worker.run(self.task_id)
+
+        self.assertEqual(execute_command.call_count, 2)
+        retry = execute_command.call_args_list[1].args[0]
+        self.assertEqual(retry[-3:], ["--", "https://video.example/watch"])
+        self.assertEqual(retry[retry.index("--downloader") + 1], "m3u8:native")
+        self.assertLess(retry.index("--downloader"), retry.index("--"))
 
     @patch("worker.shutil.disk_usage")
     @patch("worker.has_storage_mount", return_value=True)

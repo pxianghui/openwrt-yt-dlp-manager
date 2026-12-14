@@ -45,6 +45,44 @@ class WorkerCommandTests(unittest.TestCase):
         self.assertEqual(command[command.index("--js-runtimes") + 1], "quickjs")
 
     @patch("worker.shutil.which")
+    def test_command_uses_private_youtube_cookie_file(self, which):
+        which.side_effect = lambda name: {
+            "yt-dlp": "/usr/bin/yt-dlp",
+            "qjs": "/usr/bin/qjs"
+        }.get(name)
+        with tempfile.TemporaryDirectory() as state:
+            cookie_path = os.path.join(state, "youtube-cookies.txt")
+            with open(cookie_path, "w", encoding="utf-8") as handle:
+                handle.write("# Netscape HTTP Cookie File\\n.youtube.com\\tTRUE\\t/\\tTRUE\\t0\\tTEST\\tVALUE\\n")
+            os.chmod(cookie_path, 0o600)
+            task = {
+                "url": "https://example.com/video", "mode": "video",
+                "quality": "best", "playlist": 0, "subtitles": 0,
+                "thumbnail": 0, "audio_format": "mp3"
+            }
+            with patch.dict(os.environ, {"YTDLPM_STATE_DIR": state}):
+                command = worker.build_command(task, {"proxy": ""}, "/mnt/disk/videos")
+        self.assertIn("--cookies", command)
+        self.assertEqual(command[command.index("--cookies") + 1], cookie_path)
+
+    @patch("worker.shutil.which")
+    def test_command_rejects_insecure_youtube_cookie_file(self, which):
+        which.side_effect = lambda name: "/usr/bin/yt-dlp" if name == "yt-dlp" else None
+        with tempfile.TemporaryDirectory() as state:
+            cookie_path = os.path.join(state, "youtube-cookies.txt")
+            with open(cookie_path, "w", encoding="utf-8") as handle:
+                handle.write("# Netscape HTTP Cookie File\\n")
+            os.chmod(cookie_path, 0o644)
+            task = {
+                "url": "https://example.com/video", "mode": "video",
+                "quality": "best", "playlist": 0, "subtitles": 0,
+                "thumbnail": 0, "audio_format": "mp3"
+            }
+            with patch.dict(os.environ, {"YTDLPM_STATE_DIR": state}):
+                with self.assertRaisesRegex(RuntimeError, "chmod 600"):
+                    worker.build_command(task, {"proxy": ""}, "/mnt/disk/videos")
+
+    @patch("worker.shutil.which")
     def test_video_without_ffmpeg_uses_single_muxed_format(self, which):
         which.side_effect = lambda name: "/usr/bin/yt-dlp" if name == "yt-dlp" else None
         task = {

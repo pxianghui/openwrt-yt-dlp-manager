@@ -520,9 +520,19 @@ return view.extend({
 			callUpdateSettings(
 				fields.download_dir.value.trim(),
 				Number(fields.max_concurrent.value),
+				Number(fields.fragment_concurrency.value),
 				fields.proxy.value.trim()
 			).then(function(result) {
-				setMessage(result.error || _('设置已保存'), !!result.error);
+				if (result.error) {
+					setMessage(result.error, true);
+					return;
+				}
+				var saved = result.settings || {};
+				fields.download_dir.value = saved.download_dir || fields.download_dir.value;
+				fields.max_concurrent.value = String(saved.max_concurrent || 1);
+				fields.fragment_concurrency.value = String(saved.fragment_concurrency || 3);
+				fields.proxy.value = saved.proxy || '';
+				setMessage(_('设置已保存并已从后台重新读取'), false);
 				refresh();
 			}).catch(function(err) {
 				setMessage(err.message || String(err), true);

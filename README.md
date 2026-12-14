@@ -2,7 +2,7 @@
 
 A standalone LuCI application for managing yt-dlp downloads on OpenWrt and ImmortalWrt.
 
-> **Development status (r8 in progress):** the r7 package installed on a JDCloud RE-SS-01 running ImmortalWrt SNAPSHOT r0-c2c5ad6. On that device, a YouTube VOD HLS download completed without FFmpeg (270.58 MiB; yt-dlp exit code 0); full-file playback and integrity have not yet been confirmed. The r8 branch now integrates the tested YouTube request profile into the worker, adds general multi-site retry settings, storage preflight checks, incremental logs, runtime diagnostics, and safer file listing. CI and target-IPK build are still pending. Do not treat this development branch as a production release.
+> **Development status (r8 in progress):** the r7 package installed on a JDCloud RE-SS-01 running ImmortalWrt SNAPSHOT r0-c2c5ad6. On that device, a YouTube VOD HLS download completed without FFmpeg (270.58 MiB; yt-dlp exit code 0); full-file playback and integrity have not yet been confirmed. The r8 branch now integrates the tested YouTube request profile into the worker, adds general multi-site retry settings, storage preflight checks, incremental logs, runtime diagnostics, and safer file listing. The final source-validation workflow passed (34 Python tests plus JS/JSON/shell checks); the target-IPK SDK build and device acceptance are still pending. Do not treat this development branch as a production release.
 
 ## Current implementation
 

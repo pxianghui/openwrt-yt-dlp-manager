@@ -196,3 +196,12 @@ Next: repeat a one-fragment test with `--hls-use-mpegts --test`; capture the dir
 - The full download remains in progress; final status, output size, complete-file integrity, and playback are still unverified.
 - Tracking comment: [GitHub Issue #1 — transfer throughput and memory observations](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
 - Documentation: [yt-dlp download options](https://github.com/yt-dlp/yt-dlp#usage-and-options).
+
+### N=1 full-download interruption — preparing N=3 test, 2026-12-14
+
+- The full 360p HLS download reached about 5.7%, fragment 48/866. The last displayed fragment rate was 62.08 KiB/s; earlier rates fluctuated around 13–29 KiB/s.
+- The user stopped the process; the wrapper reported `Terminated` and yt-dlp exit status `143`, consistent with SIGTERM (signal 15), not a yt-dlp network error.
+- Since this was SIGTERM rather than a graceful SIGINT, check whether the `.part` and `.ytdl` resume state files remain before restarting. Preserve all partial files.
+- Next: keep the identical output template and test `--concurrent-fragments 3` against the single-fragment baseline. Check the log for resume behavior and compare throughput, retries, MemAvailable, RSS/HWM and QuickJS peak. Do not run concurrent duplicate jobs.
+- Full download is still incomplete; full-file integrity and playback are not yet verified.
+- Tracking: [GitHub Issue #1 — interrupted N=1 run and N=3 test](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).

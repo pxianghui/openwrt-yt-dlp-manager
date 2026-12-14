@@ -104,3 +104,13 @@ No release will be described as production-ready until SDK builds pass, RPC meth
 - Process RSS / VmHWM (kB): Clash 79,984 / 141,760; dockerd 27,636 / 75,176; cloudflared 25,644 / 41,680; containerd 15,736 / 48,928; plugin manager Python 13,240 / 19,292.
 - No yt-dlp/worker/QuickJS process was present at sampling time because the task had exited. Thus this does not represent active-download peak memory. Current evidence does not indicate an OOM event or prove the plugin caused high memory usage; collect an active-task snapshot and swap activity before changing memory parameters.
 - Details and raw figures are tracked in [GitHub Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+
+### YouTube client workaround test — 2026-12-14
+
+- Tested `--extractor-args "youtube:player_client=default,web_embedded" -F` against the same VOD. The command returned a format table (partial success; no final fatal reload error), but only ordinary media format 18 (MP4 640x360 muxed) was available; no 720p/1080p formats.
+- The log still reports `tv_downgraded` and `web_embedded` player responses as `UNPLAYABLE`; both TV player-JS fetches also showed intermittent incomplete-read warnings. QuickJS ran and there was no final n-challenge-solving-failed warning.
+- The subsequent web client had HTTPS formats skipped because URLs were missing / YouTube forced SABR. No PO Token provider is configured on the router.
+- The official PO Token guide notes that web exposes only SABR formats and requires GVS PO Tokens, while web_embedded only works for embeddable videos. Thus this is not a high-quality download fix for the tested video/account.
+- Next tests: force `web_safari` alone (check HLS formats) and `tv_samsung` alone with the existing cookie file; only evaluate adding a PO Token provider after measuring its RAM/process/storage cost.
+- References: [yt-dlp Issue #17389](https://github.com/yt-dlp/yt-dlp/issues/17389), [PR #18135](https://github.com/yt-dlp/yt-dlp/pull/18135), [official PO Token guide](https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide).
+- Detailed evidence added to [GitHub Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).

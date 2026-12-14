@@ -19,13 +19,16 @@ class ManagerApiTests(unittest.TestCase):
         self.config = os.path.join(self.temp.name, "config.json")
         with open(self.config, "w", encoding="utf-8") as handle:
             json.dump({"download_dir": "/mnt/test-media", "max_concurrent": 1,
-                       "max_history": 100, "proxy": ""}, handle)
+                       "max_history": 100, "fragment_concurrency": 3, "proxy": ""}, handle)
         os.environ["YTDLPM_STATE_DIR"] = self.state
         os.environ["YTDLPM_TEST_CONFIG"] = self.config
+        self.storage_check = patch("manager.require_storage_ready", return_value="/mnt/test-media")
+        self.storage_check.start()
 
     def tearDown(self):
         os.environ.pop("YTDLPM_STATE_DIR", None)
         os.environ.pop("YTDLPM_TEST_CONFIG", None)
+        self.storage_check.stop()
         self.temp.cleanup()
 
     def test_add_cancel_remove_task(self):
@@ -40,6 +43,27 @@ class ManagerApiTests(unittest.TestCase):
         self.assertTrue(removed["ok"])
         with self.assertRaises(ValueError):
             manager.api_get({"id": task_id})
+
+    def test_add_refuses_unavailable_storage_before_inserting(self):
+        with patch("manager.require_storage_ready", side_effect=ValueError("存储未挂载")):
+            with self.assertRaisesRegex(ValueError, "存储未挂载"):
+                manager.api_add({"url": "https://example.com/video"})
+        self.assertEqual(manager.api_list({})["tasks"], [])
+
+    def test_logs_are_returned_incrementally_by_byte_offset(self):
+        task_id = manager.api_add({"url": "https://example.com/video"})["id"]
+        from common import task_log_path
+        path = task_log_path(task_id)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write("first line\\n".encode("utf-8"))
+        first = manager.api_logs({"id": task_id, "offset": 0})
+        self.assertEqual(first["logs"], "first line\\n")
+        with open(path, "ab") as handle:
+            handle.write("second line\\n".encode("utf-8"))
+        second = manager.api_logs({"id": task_id, "offset": first["next_offset"]})
+        self.assertEqual(second["logs"], "second line\\n")
+        self.assertFalse(second["terminal"])
 
     def test_rejects_invalid_url_before_inserting(self):
         with self.assertRaises(ValueError):

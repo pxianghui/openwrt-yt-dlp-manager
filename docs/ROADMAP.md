@@ -159,3 +159,18 @@ No release will be described as production-ready until SDK builds pass, RPC meth
 - User-observed resource use during the format test: available memory began around 32% and reached a low point around 19%; CPU rose from about 9% to about 30%. These are user-observed percentages without a timestamped `/proc` sample, so treat them as indicative only; capture `MemAvailable`, process RSS/HWM, and swap activity during an actual fragment download before setting limits or deciding memory headroom.
 - This result supports retaining the lightweight Requests/urllib3 dependency pair for the next experiment. It does not yet prove that Requests eliminates truncated responses, nor that HLS fragments can be downloaded successfully. The next gate is a small native-HLS test of format `96-2` to the external disk, with one worker only, retries enabled, and memory sampled while the transfer is active.
 - Source: [yt-dlp 2026.12.12 RequestsRH implementation and preference](https://github.com/yt-dlp/yt-dlp/blob/0a046790f/yt_dlp/networking/_requests.py).
+
+
+### Native HLS first-fragment test — 2026-12-14
+
+- After installing the router-feed packages `python3-requests 2.32.3-r2` and `python3-urllib3 2.5.0-r1`, yt-dlp reports both request handlers (`urllib, requests`). The precise active handler has not been instrumented in this run, so record this as RequestsRH being available, not proof from this log alone that every request used it.
+- Re-ran the web_safari / QuickJS extraction with the existing cookie file and OpenClash proxy. Player config, player API, player JS, QuickJS challenge solving and HLS manifest retrieval all completed successfully in this run.
+- Selected format `96-2` (1080p HLS). The native HLS downloader reported 866 total fragments.
+- yt-dlp first performed a temporary format-check sample under `/tmp`; it then wrote the `--test` sample to `/mnt/sdb1/yt-dlp/hls-test-_EJ7LCsxJsY.mp4`. Both progress reports reached 100%, and the final test file is about 1.0 MiB.
+- In HLS test mode, yt-dlp downloads only the first fragment. This confirms that native HLS reached the media-transfer stage and transferred a fragment on the RE-SS-01 without FFmpeg. It does not prove that all 866 fragments can be downloaded or that a complete video file is valid/playable.
+- yt-dlp warned: `Possible MPEG-TS in MP4 container or malformed AAC timestamps. Install ffmpeg to fix this automatically`. Test `--hls-use-mpegts` next and inspect the output container before selecting a default no-FFmpeg strategy.
+- The surrounding shell reported exit code `127`, although the yt-dlp log reached 100% and the output file exists. The exact return-code capture sequence is not yet known; treat the yt-dlp exit code as unresolved and capture `$?` immediately after the yt-dlp invocation.
+- User observed memory availability around 32% at start and 19% at the low point, with CPU roughly 9–30%. These are indicative observations, not process-level RSS/HWM or swap measurements.
+- Tracking: [GitHub Issue #1 — native HLS first-fragment test](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1#issuecomment-7689635252).
+
+Next: repeat a one-fragment test with `--hls-use-mpegts --test`; capture the direct yt-dlp return code; then perform a controlled full download only after understanding the container warning. End-to-end download acceptance remains open.

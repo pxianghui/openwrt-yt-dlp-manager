@@ -84,6 +84,32 @@ function formatBytes(value) {
 	return (n / 1073741824).toFixed(2) + ' GB';
 }
 
+function formatSpeed(value) {
+	var n = Number(value);
+	if (!isFinite(n) || n <= 0)
+		return _('计算中');
+	if (n >= 1048576)
+		return (n / 1048576).toFixed(2) + ' MB/s';
+	if (n >= 1024)
+		return (n / 1024).toFixed(1) + ' KB/s';
+	return n.toFixed(0) + ' B/s';
+}
+
+function formatEta(value) {
+	var n = Number(value);
+	if (!isFinite(n) || n < 0)
+		return _('未知');
+	n = Math.round(n);
+	var hours = Math.floor(n / 3600);
+	var minutes = Math.floor((n % 3600) / 60);
+	var seconds = n % 60;
+	if (hours > 0)
+		return hours + _('小时') + minutes + _('分');
+	if (minutes > 0)
+		return minutes + _('分') + seconds + _('秒');
+	return seconds + _('秒');
+}
+
 function statusLabel(status) {
 	var labels = {
 		queued: _('排队中'),
@@ -281,6 +307,7 @@ return view.extend({
 			var cookies = value.cookies || {};
 			var storage = value.storage || {};
 			var counts = value.counts || {};
+			var resources = value.resources || {};
 			var checking = !!value.version_checking;
 			var storageText = storage.ready ?
 				(_('已就绪：') + (storage.path || '') + '，剩余 ' + formatBytes(storage.free_bytes)) :
@@ -306,6 +333,15 @@ return view.extend({
 					_('，下载中 ') + (counts.running || 0) +
 					_('，完成 ') + (counts.completed || 0) +
 					_('，失败 ') + (counts.failed || 0)),
+				E('p', {}, [
+					_('路由器资源：CPU '),
+					resources.cpu_percent == null ? _('采样中') : Number(resources.cpu_percent).toFixed(1) + '%',
+					'　|　', _('内存 '),
+					resources.memory_total_bytes ? formatBytes(resources.memory_used_bytes) + ' / ' + formatBytes(resources.memory_total_bytes) : _('不可用'),
+					'　|　', _('1 分钟负载 '),
+					resources.load_1m == null ? '-' : Number(resources.load_1m).toFixed(2),
+					resources.cpu_cores ? ' (' + resources.cpu_cores + _(' 核') + ')' : ''
+				]),
 				E('p', { 'class': 'cbi-value-description' }, _('说明：FFmpeg/ffprobe 可用于合并分离的音视频流、音频提取及部分 HLS 场景；未安装时，某些网站只能下载同时包含音视频的合并格式。'))
 			]));
 		}
@@ -384,10 +420,16 @@ return view.extend({
 				var progressText = percent.toFixed(1) + '%';
 				if (task.total_bytes)
 					progressText += ' (' + formatBytes(task.downloaded_bytes) + ' / ' + formatBytes(task.total_bytes) + ')';
-				if (task.speed)
-					progressText += ' · ' + task.speed;
-				if (task.eta)
-					progressText += ' · ETA ' + task.eta;
+				if (task.status === 'running') {
+					progressText += ' · ' + _('速度 ') + formatSpeed(task.speed);
+					if (task.eta !== '' && task.eta != null)
+						progressText += ' · ' + _('剩余 ') + formatEta(task.eta);
+					var resource = task.resource || {};
+					if (resource.cpu_percent != null)
+						progressText += ' · CPU ' + Number(resource.cpu_percent).toFixed(1) + '%';
+					if (resource.memory_bytes != null)
+						progressText += ' · RAM ' + formatBytes(resource.memory_bytes);
+				}
 				var actions = [];
 				if (task.status === 'queued' || task.status === 'running') {
 					actions.push(E('button', {
@@ -592,32 +634,49 @@ return view.extend({
 		if (status.error)
 			setMessage(_('页面已加载，但读取后台状态失败：') + status.error, true);
 
-		var taskPollFn = function() {
-			if (!document.getElementById('yt-dlp-manager-view')) {
+		var viewWasMounted = false;
+		var taskPollFn, statusPollFn, filesPollFn;
+
+		function stopViewPolling() {
+			if (taskPollFn)
 				poll.remove(taskPollFn);
-				return;
-			}
-			return refreshTasks();
-		};
-		var statusPollFn = function() {
-			if (!document.getElementById('yt-dlp-manager-view')) {
+			if (statusPollFn)
 				poll.remove(statusPollFn);
-				return;
-			}
-			return refreshStatus();
-		};
-		var filesPollFn = function() {
-			if (!document.getElementById('yt-dlp-manager-view')) {
+			if (filesPollFn)
 				poll.remove(filesPollFn);
-				return;
+		}
+
+		function viewIsActive() {
+			if (document.documentElement.contains(root)) {
+				viewWasMounted = true;
+				return true;
 			}
-			return refreshFiles();
+
+			// LuCI may invoke the first poll tick before attaching the node returned
+			// by render(). Do not unregister during this initial mount window.
+			if (viewWasMounted)
+				stopViewPolling();
+
+			return false;
+		}
+
+		taskPollFn = function() {
+			return viewIsActive() ? refreshTasks() : undefined;
+		};
+		statusPollFn = function() {
+			return viewIsActive() ? refreshStatus() : undefined;
+		};
+		filesPollFn = function() {
+			return viewIsActive() ? refreshFiles() : undefined;
 		};
 
-		// Keep task state responsive without making it wait for storage scans or version checks.
+		// Active downloads: one small SQLite read every 2s. Device metrics and
+		// storage listing are deliberately slower to limit load on low-end routers.
 		poll.add(taskPollFn, 2);
 		poll.add(statusPollFn, 15);
 		poll.add(filesPollFn, 30);
+		if (!poll.active())
+			poll.start();
 
 		return root;
 	}

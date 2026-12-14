@@ -279,3 +279,45 @@ Current `main` was audited across the package Makefile, LuCI `overview.js`, Pyth
 - The latest target IPK build success was r7, not r8: https://github.com/pxianghui/openwrt-yt-dlp-manager/actions/runs/49213102129.
 - No more unrelated-video CLI tests are required before r8 implementation. The next meaningful on-device acceptance run should be through the LuCI interface after r8 is built and installed.
 - Detailed audit: [GitHub Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+
+## Cross-site video download compatibility — r8 design review (2026-12-14)
+
+### Preserve yt-dlp's multi-site architecture
+
+- Keep the downloader URL-agnostic: pass the submitted URL to yt-dlp, preserve site-specific extractors and the Generic extractor. Do not maintain an app-level hard-coded site allowlist. yt-dlp's official FAQ says Generic handles many unlisted/embedded sites and advises against disabling it; support is not guaranteed and changes as websites evolve.
+- Apply YouTube client workarounds only through the `youtube:` extractor-argument namespace. It does not alter other site extractors and still applies if a generic page resolves to an embedded YouTube extractor. The tested `web_safari` route is proven for the tested VOD, not a guarantee for every YouTube live/playlist/auth case.
+- Current `--js-runtimes quickjs` is additive in yt-dlp 2026.12.12: default runtime list includes Deno; priority order is Deno, Node, QuickJS, Bun. Keep QuickJS available without suppressing other installed runtimes. EJS is specifically the YouTube challenge solver; other site extractors may have their own JS/dependency needs.
+- Generic network retry/socket options and HLS/DASH fragment concurrency can apply across extractors, but use conservative configurable defaults.
+
+### HLS and downloader selection must remain extractor-aware
+
+- Do not globally force `--downloader m3u8:native` for all websites. yt-dlp 2026.12.12 normally maps protocol `m3u8` to FFmpegFD; forcing native HLS can break streams with unsupported features. Native HLS explicitly does not support generic live HLS and delegates unsupported manifests to FFmpeg; recognized DRM formats fail. Use extractor-recommended downloader by default and a narrowly justified native-HLS compatibility profile where validated. If no FFmpeg is available, explain unsupported/live-HLS limitation rather than attempting DRM bypass.
+- `--concurrent-fragments` is generic HLS/DASH fragment concurrency; distinguish it in settings from parallel task count.
+
+### Format selection and FFmpeg
+
+- Current no-FFmpeg selector `best`/`best[height<=N]` only picks a single muxed audio+video format. This is the safe choice to avoid silently creating silent video, but sites that expose only separate adaptive video/audio formats may fall back to lower-resolution combined streams or fail. With FFmpeg, separate best video/audio can be merged.
+- Add an explicit actionable message when no compatible muxed format is available without FFmpeg. Do not silently switch to video-only. Show actual selected format/resolution/container where possible.
+- FFmpeg/ffprobe should remain optional packages rather than hard requirements for all installations; describe that they enable higher-quality split-stream merging, audio extraction/conversion and some live-HLS cases.
+
+### General cookie/auth support
+
+- Generalize the UI from “YouTube Cookies” to “网站 Cookies（Netscape 格式）” and preserve `/etc/yt-dlp-manager/youtube-cookies.txt` as a migration fallback. `--cookies` is not YouTube-specific; a Netscape cookie jar may contain multiple domains and HTTP cookie scoping determines which host receives each cookie.
+- Keep cookie file root-owned and mode 0600; never expose values in page/logs. Warn that browser-wide exports may contain credentials for many websites. Per-domain/per-account cookie profiles can be a future enhancement.
+- Handle authentication/captcha/geo restrictions as supported-extractor-specific requirements. If a site requires unavailable account flows or dependencies, present the extractor error; do not claim universal downloads.
+
+### Cross-site r8 acceptance (no extra CLI video tests required before implementation)
+
+- [ ] Preserve default extractor registry and Generic extractor; add tests that no `--ies` restrictions or other global site exclusions are passed.
+- [ ] Add tests that YouTube `player_client=web_safari` is namespaced to YouTube and does not override other sites.
+- [ ] Confirm QuickJS is additive and optional; do not disable Deno/Node if installed.
+- [ ] Do not globally force native HLS for all websites/live streams.
+- [ ] Add generic retry/socket defaults and configurable fragment concurrency.
+- [ ] Add unit tests for muxed-only, split A/V with FFmpeg, and split-only without FFmpeg; return clear merge-required message.
+- [ ] Generalize cookie wording/path with backward compatibility and strict permissions; ensure no cookie values in UI/log.
+- [ ] Show environment capabilities for yt-dlp, JS runtime, ffmpeg/ffprobe, Requests/urllib3, cookie file and storage.
+- [ ] Classify common extractor errors: unsupported URL, login/cookie required, no compatible format, FFmpeg required for merge, unsupported live HLS, DRM-protected.
+
+References: [supported sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md); [Generic extractor FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ); [2026.12.12 options/runtime defaults](https://github.com/yt-dlp/yt-dlp/blob/0a046790f/yt_dlp/options.py); [downloader selection](https://github.com/yt-dlp/yt-dlp/blob/0a046790f/yt_dlp/downloader/__init__.py); [native HLS limitations](https://github.com/yt-dlp/yt-dlp/blob/0a046790f/yt_dlp/downloader/hls.py); [EJS runtime guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS); [cookie FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp).
+
+Detailed discussion: [GitHub Issue #1 — cross-site compatibility review](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).

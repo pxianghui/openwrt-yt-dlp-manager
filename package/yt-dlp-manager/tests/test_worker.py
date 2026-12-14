@@ -53,7 +53,7 @@ class WorkerCommandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as state:
             cookie_path = os.path.join(state, "youtube-cookies.txt")
             with open(cookie_path, "w", encoding="utf-8") as handle:
-                handle.write("# Netscape HTTP Cookie File\\n.youtube.com\\tTRUE\\t/\\tTRUE\\t0\\tTEST\\tVALUE\\n")
+                handle.write("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tTEST\tVALUE\n")
             os.chmod(cookie_path, 0o600)
             task = {
                 "url": "https://example.com/video", "mode": "video",
@@ -71,7 +71,7 @@ class WorkerCommandTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as state:
             cookie_path = os.path.join(state, "youtube-cookies.txt")
             with open(cookie_path, "w", encoding="utf-8") as handle:
-                handle.write("# Netscape HTTP Cookie File\\n")
+                handle.write("# Netscape HTTP Cookie File\n")
             os.chmod(cookie_path, 0o644)
             task = {
                 "url": "https://example.com/video", "mode": "video",

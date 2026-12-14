@@ -366,3 +366,24 @@ def list_files(limit=200):
                 continue
     result.sort(key=lambda item: (item["modified"], item["name"]), reverse=True)
     return result[:maximum]
+
+
+def executable_version(binary, args):
+    path = shutil.which(binary)
+    if not path:
+        return {"installed": False, "version": ""}
+    try:
+        result = subprocess.run(
+            [path] + args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=EXECUTABLE_VERSION_TIMEOUT,
+            check=False
+        )
+        return {
+            "installed": result.returncode == 0,
+            "version": result.stdout.strip()[:120]
+        }
+    except (OSError, subprocess.SubprocessError):
+        return {"installed": False, "version": ""}

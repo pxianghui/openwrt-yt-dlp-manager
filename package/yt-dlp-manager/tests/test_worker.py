@@ -150,6 +150,24 @@ class WorkerCommandTests(unittest.TestCase):
         self.assertNotIn("secret-token", sanitized)
         self.assertIn("[REDACTED]", sanitized)
 
+    @patch("worker.append_log")
+    @patch("worker.subprocess.Popen")
+    def test_execute_command_redacts_sensitive_headers_before_log_write(self, popen, append_log):
+        class FakeStream:
+            def __iter__(self):
+                return iter(["Cookie: session-secret\\n", "Authorization: Bearer secret-token\\n"])
+            def close(self):
+                pass
+        process = popen.return_value
+        process.stdout = FakeStream()
+        process.wait.return_value = 1
+        result = worker.execute_command(["yt-dlp", "--", "https://example.com"], "task-id", "/tmp/task.log")
+        self.assertEqual(result[0], 1)
+        persisted = "\\n".join(call.args[1] for call in append_log.call_args_list)
+        self.assertNotIn("session-secret", persisted)
+        self.assertNotIn("secret-token", persisted)
+        self.assertEqual(persisted.count("[REDACTED]"), 2)
+
     def test_format_and_site_failure_messages_are_actionable(self):
         message = worker.friendly_error("ERROR: Requested format is not available", False, "video")
         self.assertIn("FFmpeg", message)

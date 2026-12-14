@@ -30,6 +30,21 @@ class WorkerCommandTests(unittest.TestCase):
         self.assertIsInstance(command, list)
 
     @patch("worker.shutil.which")
+    def test_command_enables_quickjs_when_qjs_is_available(self, which):
+        which.side_effect = lambda name: {
+            "yt-dlp": "/usr/bin/yt-dlp",
+            "qjs": "/usr/bin/qjs"
+        }.get(name)
+        task = {
+            "url": "https://example.com/video", "mode": "video",
+            "quality": "best", "playlist": 0, "subtitles": 0,
+            "thumbnail": 0, "audio_format": "mp3"
+        }
+        command = worker.build_command(task, {"proxy": ""}, "/mnt/disk/videos")
+        self.assertIn("--js-runtimes", command)
+        self.assertEqual(command[command.index("--js-runtimes") + 1], "quickjs")
+
+    @patch("worker.shutil.which")
     def test_video_without_ffmpeg_uses_single_muxed_format(self, which):
         which.side_effect = lambda name: "/usr/bin/yt-dlp" if name == "yt-dlp" else None
         task = {

@@ -166,7 +166,7 @@ def execute_command(command, task_id, path):
     )
     last_line = ""
     for line in process.stdout:
-        line = line.rstrip("\\r\\n")
+        line = line.rstrip("\r\n")
         if line.startswith(PROGRESS_PREFIX):
             try:
                 update_progress(task_id, json.loads(line[len(PROGRESS_PREFIX):]))

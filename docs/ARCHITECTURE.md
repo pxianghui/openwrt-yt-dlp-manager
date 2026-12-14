@@ -41,6 +41,10 @@ Task metadata and logs are stored under /etc/yt-dlp-manager. The configured medi
 
 The worker repeats storage checks immediately before launching yt-dlp. The completed-file list hides dotfiles, active outputs, .part files, fragment partials, and .ytdl resume sidecars. The delete API independently rejects temporary/hidden artifacts, symlinks, path traversal, and active output files.
 
+## Completed-file transfer
+
+This application is a download/task manager, not a file-transfer server. Completed media stays in the configured router-mounted directory. Users retrieve it through a separately configured Samba4 share or WebDAV service mapped to that directory. No authenticated HTTP download endpoint, browser streaming route, or raw filesystem path exposure is part of this plugin's scope. Samba4/WebDAV authentication, access controls, and network exposure are managed by those services independently.
+
 ## Security requirements
 
 1. Accept only HTTP and HTTPS URLs; reject control characters, malformed URLs, embedded credentials, and option injection.

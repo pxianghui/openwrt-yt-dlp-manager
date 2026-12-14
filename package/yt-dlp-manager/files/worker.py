@@ -116,12 +116,7 @@ def build_command(task, config, download_dir):
 
     # The tested router needs native HLS for YouTube VOD without FFmpeg.
     # Do not force it on unrelated sites or generic live-HLS streams.
-    try:
-        host = (urllib.parse.urlsplit(task["url"]).hostname or "").lower()
-    except ValueError:
-        host = ""
-    is_youtube_url = host == "youtube.com" or host.endswith(".youtube.com") or host in ("youtu.be", "www.youtu.be")
-    if is_youtube_url and not ffmpeg_available:
+    if is_youtube_url(task["url"]) and not ffmpeg_available:
         command.extend(["--downloader", "m3u8:native"])
 
     if task["subtitles"]:
@@ -137,6 +132,53 @@ def build_command(task, config, download_dir):
         command.extend(["--cookies", cookies])
     command.extend(["--", task["url"]])
     return command
+
+
+def is_youtube_url(value):
+    try:
+        host = (urllib.parse.urlsplit(value).hostname or "").lower()
+    except ValueError:
+        return False
+    return host == "youtube.com" or host.endswith(".youtube.com") or host in ("youtu.be", "www.youtu.be")
+
+
+def missing_ffmpeg_error(message):
+    lowered = (message or "").lower()
+    return "ffmpeg" in lowered and any(
+        phrase in lowered for phrase in ("not found", "not installed", "could not find", "cannot find")
+    )
+
+
+def native_hls_fallback_command(command):
+    """Add an HLS-native fallback without moving yt-dlp options after '--'."""
+    try:
+        separator = command.index("--")
+    except ValueError:
+        raise ValueError("yt-dlp 命令缺少参数结束符")
+    return command[:separator] + ["--downloader", "m3u8:native"] + command[separator:]
+
+
+def execute_command(command, task_id, path):
+    process = subprocess.Popen(
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+        errors="replace", bufsize=1
+    )
+    last_line = ""
+    for line in process.stdout:
+        line = line.rstrip("\\r\\n")
+        if line.startswith(PROGRESS_PREFIX):
+            try:
+                update_progress(task_id, json.loads(line[len(PROGRESS_PREFIX):]))
+            except (ValueError, TypeError, json.JSONDecodeError):
+                pass
+            continue
+        if line:
+            last_line = line
+            append_log(path, line)
+    if process.stdout is not None:
+        process.stdout.close()
+    return process.wait(), last_line
 
 
 def sanitize_log_line(line):
@@ -218,26 +260,12 @@ def run(task_id):
     update_task(task_id, status="running", worker_pid=os.getpid(), error="")
     append_log(path, "开始下载任务")
     append_log(path, "下载目录：" + download_dir)
-    process = subprocess.Popen(
-        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-        errors="replace", bufsize=1
-    )
-    last_line = ""
-    for line in process.stdout:
-        line = line.rstrip("\r\n")
-        if line.startswith(PROGRESS_PREFIX):
-            try:
-                update_progress(task_id, json.loads(line[len(PROGRESS_PREFIX):]))
-            except (ValueError, TypeError, json.JSONDecodeError):
-                pass
-            continue
-        if line:
-            last_line = line
-            append_log(path, line)
-    if process.stdout is not None:
-        process.stdout.close()
-    return_code = process.wait()
+    return_code, last_line = execute_command(command, task_id, path)
+    if (return_code != 0 and not ffmpeg_available and
+            not is_youtube_url(task["url"]) and missing_ffmpeg_error(last_line)):
+        append_log(path, "当前网站的 HLS 下载器需要 FFmpeg；自动尝试原生 HLS 下载器作为兜底")
+        retry_command = native_hls_fallback_command(command)
+        return_code, last_line = execute_command(retry_command, task_id, path)
     current = read_task(task_id)
     if current.get("status") == "cancelled" or return_code == -signal.SIGTERM:
         update_task(task_id, status="cancelled", worker_pid=None,

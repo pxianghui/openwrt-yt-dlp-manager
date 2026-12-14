@@ -65,6 +65,30 @@ class ManagerApiTests(unittest.TestCase):
         self.assertEqual(second["logs"], "second line\\n")
         self.assertFalse(second["terminal"])
 
+
+    def test_files_api_uses_read_only_storage_check(self):
+        config = {"download_dir": "/mnt/test-media"}
+        with (
+            patch("manager.get_config", return_value=config),
+            patch("manager.list_files", return_value=[]) as list_files,
+            patch("manager.storage_status", return_value={"ready": True}) as storage_status
+        ):
+            result = manager.api_files({"limit": 25})
+        self.assertEqual(result["files"], [])
+        list_files.assert_called_once_with(25, config=config)
+        storage_status.assert_called_once_with("/mnt/test-media", probe_write=False)
+
+    def test_status_schedules_version_detection_without_waiting_for_it(self):
+        config = {"download_dir": "/mnt/test-media"}
+        with (
+            patch("manager._schedule_version_refresh", return_value=True) as schedule,
+            patch("manager.get_config", return_value=config),
+            patch("manager.storage_status", return_value={"ready": True})
+        ):
+            result = manager.api_status()
+        schedule.assert_called_once_with()
+        self.assertTrue(result["version_checking"])
+
     def test_rejects_invalid_url_before_inserting(self):
         with self.assertRaises(ValueError):
             manager.api_add({"url": "file:///etc/passwd"})

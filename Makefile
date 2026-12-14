@@ -5,7 +5,7 @@ LUCI_DEPENDS:=+luci-base +rpcd +python3-light +python3-sqlite3 +python3-urllib +
 LUCI_PKGARCH:=all
 PKG_NAME:=luci-app-yt-dlp-manager
 PKG_VERSION:=0.2.0
-PKG_RELEASE:=8
+PKG_RELEASE:=9
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -16,6 +16,10 @@ define Package/$(PKG_NAME)
   TITLE:=$(LUCI_TITLE)
   DEPENDS:=$(LUCI_DEPENDS)
   PKGARCH:=$(LUCI_PKGARCH)
+endef
+
+define Package/$(PKG_NAME)/conffiles
+/etc/config/yt-dlp-manager
 endef
 
 define Package/$(PKG_NAME)/description

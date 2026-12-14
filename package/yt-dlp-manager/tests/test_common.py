@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "files"))
 from unittest.mock import patch
 
 from common import (validate_url, validate_download_dir, validate_proxy, storage_status, list_files,
-                    validate_task, executable_version, EXECUTABLE_VERSION_TIMEOUT)
+                    validate_task, executable_version, get_config, EXECUTABLE_VERSION_TIMEOUT)
 
 
 class ValidationTests(unittest.TestCase):
@@ -78,6 +78,37 @@ class ValidationTests(unittest.TestCase):
                 ):
                     files = list_files(1)
             self.assertEqual([item["name"] for item in files], ["newest.mp4"])
+
+
+    @patch("common.subprocess.run")
+    def test_get_config_reads_all_uci_values_with_one_process(self, run):
+        run.return_value.returncode = 0
+        run.return_value.stdout = "\n".join([
+            "yt-dlp-manager.main=core",
+            "yt-dlp-manager.main.download_dir='/mnt/sdb1/yt-dlp'",
+            "yt-dlp-manager.main.max_concurrent='2'",
+            "yt-dlp-manager.main.fragment_concurrency='4'",
+            "yt-dlp-manager.main.proxy='http://127.0.0.1:7890'",
+            "yt-dlp-manager.main.max_history='150'"
+        ])
+        with patch.dict(os.environ, {"YTDLPM_TEST_CONFIG": ""}):
+            config = get_config()
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(config["download_dir"], "/mnt/sdb1/yt-dlp")
+        self.assertEqual(config["max_concurrent"], 2)
+        self.assertEqual(config["fragment_concurrency"], 4)
+        self.assertEqual(config["proxy"], "http://127.0.0.1:7890")
+        self.assertEqual(config["max_history"], 150)
+
+    def test_file_listing_can_reuse_already_loaded_config(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as path:
+            with patch("common.get_config", side_effect=AssertionError("unexpected UCI read")):
+                with (
+                    patch("common.validate_download_dir", return_value=path),
+                    patch("common.storage_status", return_value={"ready": True})
+                ):
+                    self.assertEqual(list_files(10, config={"download_dir": path}), [])
 
     def test_proxy_allowlist(self):
         self.assertEqual(validate_proxy("socks5h://127.0.0.1:1080"), "socks5h://127.0.0.1:1080")

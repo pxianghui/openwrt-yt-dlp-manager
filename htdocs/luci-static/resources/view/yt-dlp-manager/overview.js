@@ -281,22 +281,24 @@ return view.extend({
 			var cookies = value.cookies || {};
 			var storage = value.storage || {};
 			var counts = value.counts || {};
+			var checking = !!value.version_checking;
 			var storageText = storage.ready ?
 				(_('已就绪：') + (storage.path || '') + '，剩余 ' + formatBytes(storage.free_bytes)) :
 				(_('未就绪：') + (storage.reason || _('请检查挂载目录')));
 			var cookieText = !cookies.configured ? _('未配置（可选）') :
-				(cookies.safe ? _('已配置且权限安全') : _('已配置但不安全：') + (cookies.reason || ''));
+				(cookies.safe ? _('已配置，文件格式和权限正常（登录有效性未验证）') : _('已配置但不安全：') + (cookies.reason || ''));
+			var detectionText = checking ? _('检测中') : _('未检测到');
 			dom.content(statusNode, E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('运行环境与存储状态')),
 				E('p', {}, [
-					_('yt-dlp：'), yt.installed ? _('已安装 ') + (yt.version || '') : _('未检测到'),
-					'　|　', _('QuickJS：'), qjs.installed ? _('可用') : _('未安装'),
-					'　|　', _('Requests：'), requests.installed ? (requests.version || _('已安装')) : _('未安装')
+					_('yt-dlp：'), yt.installed ? _('已安装 ') + (yt.version || '') : detectionText,
+					'　|　', _('QuickJS：'), qjs.installed ? _('可用') : (checking ? detectionText : _('未安装')),
+					'　|　', _('Requests：'), requests.installed ? (requests.version || _('已安装')) : detectionText
 				]),
 				E('p', {}, [
-					_('urllib3：'), urllib3.installed ? (urllib3.version || _('已安装')) : _('未安装'),
-					'　|　', _('FFmpeg：'), ff.installed ? _('已安装') : _('未安装'),
-					'　|　', _('ffprobe：'), fp.installed ? _('已安装') : _('未安装')
+					_('urllib3：'), urllib3.installed ? (urllib3.version || _('已安装')) : detectionText,
+					'　|　', _('FFmpeg：'), ff.installed ? _('已安装') : detectionText,
+					'　|　', _('ffprobe：'), fp.installed ? _('已安装') : detectionText
 				]),
 				E('p', {}, _('网站 Cookies：') + cookieText),
 				E('p', {}, _('下载存储：') + storageText),
@@ -371,7 +373,7 @@ return view.extend({
 				}
 				return fetchNext();
 			};
-			poll.add(logPoll, 2);
+			poll.add(logPoll, 3);
 		}
 
 		function renderTasks(items) {
@@ -466,17 +468,60 @@ return view.extend({
 			dom.content(filesNode, rows);
 		}
 
-		function refresh() {
-			return Promise.all([ callStatus(), callList(100), callFiles(200) ]).then(function(result) {
-				if (result[0] && !result[0].error)
-					renderStatus(result[0]);
-				if (result[1] && !result[1].error)
-					renderTasks(result[1].tasks);
-				if (result[2] && !result[2].error)
-					renderFiles(result[2].files);
+		var statusRefreshPending = false;
+		var taskRefreshPending = false;
+		var fileRefreshPending = false;
+
+		function refreshStatus() {
+			if (statusRefreshPending)
+				return Promise.resolve();
+			statusRefreshPending = true;
+			return callStatus().then(function(result) {
+				if (result && !result.error)
+					renderStatus(result);
+				else if (result && result.error)
+					setMessage(_('读取运行状态失败：') + result.error, true);
 			}).catch(function(err) {
-				setMessage(_('无法连接下载服务：') + (err.message || err), true);
+				setMessage(_('读取运行状态失败：') + (err.message || err), true);
+			}).finally(function() {
+				statusRefreshPending = false;
 			});
+		}
+
+		function refreshTasks() {
+			if (taskRefreshPending)
+				return Promise.resolve();
+			taskRefreshPending = true;
+			return callList(100).then(function(result) {
+				if (result && !result.error)
+					renderTasks(result.tasks);
+				else if (result && result.error)
+					setMessage(_('读取任务列表失败：') + result.error, true);
+			}).catch(function(err) {
+				setMessage(_('读取任务列表失败：') + (err.message || err), true);
+			}).finally(function() {
+				taskRefreshPending = false;
+			});
+		}
+
+		function refreshFiles() {
+			if (fileRefreshPending)
+				return Promise.resolve();
+			fileRefreshPending = true;
+			return callFiles(200).then(function(result) {
+				if (result && !result.error)
+					renderFiles(result.files);
+				else if (result && result.error)
+					setMessage(_('读取文件列表失败：') + result.error, true);
+			}).catch(function(err) {
+				setMessage(_('读取文件列表失败：') + (err.message || err), true);
+			}).finally(function() {
+				fileRefreshPending = false;
+			});
+		}
+
+		function refresh() {
+			return Promise.all([refreshStatus(), refreshTasks(), refreshFiles()]);
 		}
 
 		var addForm = root.querySelector('#yt-dlp-add-form');
@@ -547,14 +592,32 @@ return view.extend({
 		if (status.error)
 			setMessage(_('页面已加载，但读取后台状态失败：') + status.error, true);
 
-		var pollFn = function() {
+		var taskPollFn = function() {
 			if (!document.getElementById('yt-dlp-manager-view')) {
-				poll.remove(pollFn);
+				poll.remove(taskPollFn);
 				return;
 			}
-			return refresh();
+			return refreshTasks();
 		};
-		poll.add(pollFn, 5);
+		var statusPollFn = function() {
+			if (!document.getElementById('yt-dlp-manager-view')) {
+				poll.remove(statusPollFn);
+				return;
+			}
+			return refreshStatus();
+		};
+		var filesPollFn = function() {
+			if (!document.getElementById('yt-dlp-manager-view')) {
+				poll.remove(filesPollFn);
+				return;
+			}
+			return refreshFiles();
+		};
+
+		// Keep task state responsive without making it wait for storage scans or version checks.
+		poll.add(taskPollFn, 2);
+		poll.add(statusPollFn, 15);
+		poll.add(filesPollFn, 30);
 
 		return root;
 	}

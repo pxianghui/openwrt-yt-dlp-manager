@@ -31,9 +31,15 @@ This strategy improves compatibility but cannot guarantee that every website wor
 
 ## Logs and task diagnostics
 
-The worker keeps yt-dlp warnings visible and bounds each task log. The log API accepts a byte offset and returns only new bytes, allowing LuCI to poll incrementally. Authentication headers and cookie values are redacted before log persistence. The LuCI log modal polls every two seconds, preserves manual scroll position, and stops on close or a terminal task state.
+The worker keeps yt-dlp warnings visible and bounds each task log. The log API accepts a byte offset and returns only new bytes, allowing LuCI to poll incrementally. Authentication headers and cookie values are redacted before log persistence. The LuCI log modal polls every three seconds, preserves manual scroll position, and stops on close or a terminal task state.
 
 Runtime diagnostics report yt-dlp, QuickJS, Requests, urllib3, FFmpeg, ffprobe, cookie-file safety, and storage readiness. Cookie status reveals only whether a file is present and safe; cookie contents are never returned.
+
+## LuCI refresh and responsiveness
+
+The task table is polled independently every 2 seconds; environment/storage status is polled every 15 seconds; the completed-file list is polled every 30 seconds. A slow file scan or optional-tool version probe therefore cannot hold back task-row updates. Each UI section prevents overlapping requests. Log polling is incremental and runs every 3 seconds while its modal is open.
+
+Optional-tool version detection runs in a background thread and is cached for 10 minutes. The status RPC returns immediately with a temporary “checking” state rather than synchronously waiting for yt-dlp, FFmpeg, ffprobe, or Python import probes. UCI settings are read in one command per backend request. The file-list API is read-only and never creates/deletes a write-test file during periodic refresh; write probes remain part of task/settings preflight.
 
 ## Storage
 

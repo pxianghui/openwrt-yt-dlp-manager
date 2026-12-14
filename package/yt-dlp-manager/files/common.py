@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -94,6 +95,7 @@ def update_task(task_id, **values):
 
 
 def get_config():
+    """Read all manager options in one UCI invocation instead of spawning one process per key."""
     defaults = {
         "download_dir": DEFAULT_DOWNLOAD_DIR,
         "max_concurrent": 1,
@@ -101,26 +103,42 @@ def get_config():
         "proxy": "",
         "max_history": 100
     }
-    if os.environ.get("YTDLPM_TEST_CONFIG"):
+    test_config = os.environ.get("YTDLPM_TEST_CONFIG")
+    if test_config:
         try:
-            with open(os.environ["YTDLPM_TEST_CONFIG"], "r", encoding="utf-8") as handle:
+            with open(test_config, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
             defaults.update(data)
             return defaults
         except (OSError, ValueError):
             pass
-    for key in ("download_dir", "max_concurrent", "fragment_concurrency", "proxy", "max_history"):
-        try:
-            result = subprocess.run(
-                ["uci", "-q", "get", "yt-dlp-manager.main." + key],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                text=True, timeout=2, check=False
-            )
-            if result.returncode == 0 and result.stdout.strip():
-                value = result.stdout.strip()
-                defaults[key] = int(value) if key in ("max_concurrent", "fragment_concurrency", "max_history") else value
-        except (OSError, subprocess.SubprocessError, ValueError):
-            pass
+
+    prefix = "yt-dlp-manager.main."
+    integer_keys = {"max_concurrent", "fragment_concurrency", "max_history"}
+    try:
+        result = subprocess.run(
+            ["uci", "-q", "show", "yt-dlp-manager.main"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=3, check=False
+        )
+        if result.returncode == 0:
+            for line in result.stdout.splitlines():
+                name, separator, raw_value = line.partition("=")
+                if not separator or not name.startswith(prefix):
+                    continue
+                key = name[len(prefix):]
+                if key not in defaults:
+                    continue
+                try:
+                    parts = shlex.split(raw_value, posix=True)
+                    if not parts:
+                        continue
+                    value = parts[0]
+                    defaults[key] = int(value) if key in integer_keys else value
+                except (ValueError, IndexError):
+                    continue
+    except (OSError, subprocess.SubprocessError):
+        pass
     return defaults
 
 
@@ -324,8 +342,8 @@ def require_storage_ready(value, minimum_free=100 * 1024 * 1024):
     return status["path"]
 
 
-def list_files(limit=200):
-    config = get_config()
+def list_files(limit=200, config=None):
+    config = config if config is not None else get_config()
     root = validate_download_dir(config.get("download_dir", DEFAULT_DOWNLOAD_DIR))
     if not storage_status(root, probe_write=False)["ready"]:
         return []

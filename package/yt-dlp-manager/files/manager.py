@@ -6,6 +6,7 @@ import socket
 import subprocess
 import sys
 import time
+import threading
 import uuid
 
 from common import (
@@ -22,7 +23,18 @@ def response_error(message):
     return {"error": str(message)}
 
 
-_VERSION_CACHE = {"checked": 0, "yt_dlp": None, "ffmpeg": None, "ffprobe": None, "quickjs": None, "requests": None, "urllib3": None}
+_VERSION_CACHE = {
+    "checked": 0,
+    "refreshing": False,
+    "yt_dlp": None,
+    "ffmpeg": None,
+    "ffprobe": None,
+    "quickjs": None,
+    "requests": None,
+    "urllib3": None
+}
+_VERSION_CACHE_LOCK = threading.Lock()
+_VERSION_CACHE_TTL = 600
 
 
 def _module_status(module):
@@ -56,18 +68,59 @@ def _cookie_status():
     return {"configured": False, "safe": False, "file": "", "reason": ""}
 
 
-def api_status():
+def _refresh_version_cache():
+    """Probe optional tools in a background thread so a status RPC never blocks on startup."""
     from common import executable_version
     import shutil
+
+    try:
+        values = {
+            "yt_dlp": executable_version("yt-dlp", ["--version"]),
+            "ffmpeg": executable_version("ffmpeg", ["-version"]),
+            "ffprobe": executable_version("ffprobe", ["-version"]),
+            "quickjs": {"installed": bool(shutil.which("qjs")), "version": ""},
+            "requests": _module_status("requests"),
+            "urllib3": _module_status("urllib3")
+        }
+    except Exception:
+        values = {
+            "yt_dlp": {"installed": False, "version": ""},
+            "ffmpeg": {"installed": False, "version": ""},
+            "ffprobe": {"installed": False, "version": ""},
+            "quickjs": {"installed": False, "version": ""},
+            "requests": {"installed": False, "version": ""},
+            "urllib3": {"installed": False, "version": ""}
+        }
+    with _VERSION_CACHE_LOCK:
+        _VERSION_CACHE.update(values)
+        _VERSION_CACHE["checked"] = time.monotonic()
+        _VERSION_CACHE["refreshing"] = False
+
+
+def _schedule_version_refresh():
     now = time.monotonic()
-    if now - _VERSION_CACHE["checked"] > 60 or _VERSION_CACHE["yt_dlp"] is None:
-        _VERSION_CACHE["yt_dlp"] = executable_version("yt-dlp", ["--version"])
-        _VERSION_CACHE["ffmpeg"] = executable_version("ffmpeg", ["-version"])
-        _VERSION_CACHE["ffprobe"] = executable_version("ffprobe", ["-version"])
-        _VERSION_CACHE["quickjs"] = {"installed": bool(shutil.which("qjs")), "version": ""}
-        _VERSION_CACHE["requests"] = _module_status("requests")
-        _VERSION_CACHE["urllib3"] = _module_status("urllib3")
-        _VERSION_CACHE["checked"] = now
+    with _VERSION_CACHE_LOCK:
+        if _VERSION_CACHE["refreshing"]:
+            return True
+        if _VERSION_CACHE["checked"] and now - _VERSION_CACHE["checked"] <= _VERSION_CACHE_TTL:
+            return False
+        _VERSION_CACHE["refreshing"] = True
+    try:
+        thread = threading.Thread(target=_refresh_version_cache, name="yt-dlp-version-check", daemon=True)
+        thread.start()
+    except RuntimeError:
+        with _VERSION_CACHE_LOCK:
+            _VERSION_CACHE["refreshing"] = False
+        return False
+    return True
+
+
+def api_status():
+    _schedule_version_refresh()
+    with _VERSION_CACHE_LOCK:
+        versions = {key: _VERSION_CACHE[key] for key in
+                    ("yt_dlp", "ffmpeg", "ffprobe", "quickjs", "requests", "urllib3")}
+        version_checking = _VERSION_CACHE["refreshing"]
     with connect_db() as db:
         counts = {status: 0 for status in ("queued", "running", "completed", "failed", "cancelled")}
         for row in db.execute("SELECT status, COUNT(*) AS count FROM tasks GROUP BY status"):
@@ -75,12 +128,8 @@ def api_status():
     config = get_config()
     return {
         "ok": True,
-        "yt_dlp": _VERSION_CACHE["yt_dlp"],
-        "ffmpeg": _VERSION_CACHE["ffmpeg"],
-        "ffprobe": _VERSION_CACHE["ffprobe"],
-        "quickjs": _VERSION_CACHE["quickjs"],
-        "requests": _VERSION_CACHE["requests"],
-        "urllib3": _VERSION_CACHE["urllib3"],
+        **versions,
+        "version_checking": version_checking,
         "cookies": _cookie_status(),
         "storage": storage_status(config.get("download_dir"), probe_write=False),
         "counts": counts
@@ -105,8 +154,9 @@ def api_get(params):
 
 def api_files(params):
     config = get_config()
-    return {"files": list_files(params.get("limit", 200)),
-            "storage": storage_status(config.get("download_dir"))}
+    # Listing is a read-only operation. Do not create/delete a disk probe on every UI refresh.
+    return {"files": list_files(params.get("limit", 200), config=config),
+            "storage": storage_status(config.get("download_dir"), probe_write=False)}
 
 
 def api_delete_file(params):

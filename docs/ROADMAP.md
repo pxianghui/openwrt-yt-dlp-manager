@@ -356,3 +356,14 @@ Implementation is now staged on branch r8-development. This is a code checkpoint
 - Browser-to-PC HTTP streaming is intentionally out of scope, not a pending feature. Completed files remain on configured router storage and are accessed through separately configured Samba4 or WebDAV shares.
 - FFmpeg remains optional, not a hard dependency. Adaptive stream merging and audio extraction require a compatible FFmpeg/ffprobe installation.
 - Do not tag or publish r8 until CI, SDK build, and target-device LuCI acceptance have passed.
+
+
+### LuCI responsiveness and upgrade-safety remediation — 2026-12-14
+
+- [x] Decouple task-table refresh from environment checks and completed-file scans; task rows refresh every 2 seconds, status every 15 seconds, and files every 30 seconds.
+- [x] Prevent overlapping front-end refresh requests and reduce log-modal polling to every 3 seconds.
+- [x] Move optional-tool version probes off the status RPC path and cache results for 10 minutes.
+- [x] Make periodic file listing read-only; storage write probes are reserved for settings and task preflight.
+- [x] Read UCI settings in one process rather than spawning one process per configuration key.
+- [x] Declare `/etc/config/yt-dlp-manager` as a package conffile to preserve user settings across package upgrades.
+- [ ] Run CI and SDK build for package release r9, then repeat LuCI page-load, live progress, completion-state, and settings-persistence checks on RE-SS-01.

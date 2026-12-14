@@ -122,3 +122,12 @@ No release will be described as production-ready until SDK builds pass, RPC meth
 - QuickJS ran without a terminal challenge-solving failure. Some web_safari HTTPS formats were omitted because YouTube forced SABR, but HLS manifest retrieval succeeded. PO Token warnings in this output concern some subtitle languages, not the displayed HLS formats.
 - HLS rows are marked Untested and their sizes are estimates. Next test is a test-mode native HLS sample using format 96-2 with `--downloader m3u8:native --test`, saved to the external disk. Only after success should worker client selection be changed to prefer web_safari for tested compatible VOD.
 - Evidence and next tests added to [Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+
+### Native HLS test result — 2026-12-14
+
+- A test-only download using `--extractor-args "youtube:player_client=web_safari" --downloader "m3u8:native" --test -f 96-2` failed before HLS segment download.
+- The webpage request timed out once but succeeded on retry. Loading `b6fad11a-tv` then failed with `IncompleteRead: 845292 bytes read, 27135 more expected`; QuickJS n-challenge solving failed as a result.
+- Because the challenge failed, YouTube omitted web_safari media URLs and only image/storyboard formats remained; yt-dlp ended with `Requested format is not available`.
+- Thus native HLS download capability remains untested; this failure is upstream/player-JS transfer before HLS format selection, not evidence that native HLS itself requires FFmpeg or is unsupported.
+- Next: repeat metadata/test-mode extraction with stronger retries and backoff. Consider testing the upstream-reported client list `web_safari,web_embedded,-tv_downgraded`, but validate against this video/account before implementing. Only attempt HLS segment test once format 96-2 is present again.
+- Evidence added to [GitHub Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).

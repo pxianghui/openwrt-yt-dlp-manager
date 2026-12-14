@@ -278,7 +278,7 @@ class WorkerRunIntegrationTests(unittest.TestCase):
 
         self.assertEqual(execute_command.call_count, 2)
         retry = execute_command.call_args_list[1].args[0]
-        self.assertEqual(retry[-3:], ["--", "https://video.example/watch"])
+        self.assertEqual(retry[-2:], ["--", "https://video.example/watch"])
         self.assertEqual(retry[retry.index("--downloader") + 1], "m3u8:native")
         self.assertLess(retry.index("--downloader"), retry.index("--"))
 

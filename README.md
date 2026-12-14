@@ -2,7 +2,7 @@
 
 A standalone LuCI application for managing yt-dlp downloads on OpenWrt and ImmortalWrt.
 
-> **Development status:** the backend foundation and first LuCI dashboard are implemented, and a reference IPK has passed the official OpenWrt 24.10.5 `aarch64_cortex-a53` SDK build. Real-router installation, RPC/ACL behavior, cancellation, recovery, and download validation are still pending. This is not a production release.
+> **Development status:** the backend foundation and first LuCI dashboard are implemented, and reference IPK r4 has passed the official OpenWrt 24.10.5 `aarch64_cortex-a53` SDK build. Package installation, Python dependencies, procd manager startup, and a basic ubus status call have now been verified on a JDCloud RE-SS-01 running ImmortalWrt SNAPSHOT (revision `r0-c2c5ad6`). Actual media downloads, cancellation, restart/resume, mounted-storage confinement, and non-root ACL behavior remain unverified. This is not a production release.
 
 ## Current implementation
 
@@ -15,14 +15,20 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 - Bounded task logs, free-space checks, and mounted-storage guard.
 - LuCI dashboard for adding tasks, progress, task logs, settings, and file listing/deletion.
 - Backend unit tests and GitHub Actions source validation.
+- Initial real-device installation and ubus status smoke test on JDCloud RE-SS-01.
 
 ## Planned features
 
+- Verify actual video and audio downloads on the target router.
+- Verify cancellation and restart/resume behavior on-device.
+- Verify mounted-storage detection and path confinement on-device.
+- Verify rpcd ACL behavior with non-root LuCI sessions.
 - Download-file retrieval through a permission-checked endpoint.
 - User-supplied cookie upload with restrictive permissions.
 - More detailed playlist and format selection.
 - Chinese and English translation catalogs.
-- Real-device testing on IPQ60xx / `aarch64_cortex-a53` routers.
+- Low-memory and low-storage behavior tests.
+- Build against the target ImmortalWrt/OpenWrt IPQ60xx SDK.
 
 ## Security principles
 
@@ -36,13 +42,13 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 
 ## Runtime dependencies
 
-The router must provide compatible `python3-light` and `python3-sqlite3` packages from its configured feeds. Install `yt-dlp` separately and ensure its executable is available in `PATH`; it is deliberately not a hard package dependency because availability varies across firmware vendors and feed snapshots. FFmpeg is optional and needed for audio extraction. Vendor firmware feeds may differ from upstream and must provide compatible packages.
+The router must provide compatible `python3-light`, `python3-sqlite3`, `python3-urllib`, and `python3-uuid` packages from its configured feeds. Install `yt-dlp` separately and ensure its executable is available in `PATH`; it is deliberately not a hard package dependency because availability varies across firmware vendors and feed snapshots. FFmpeg is optional and needed for audio extraction. Vendor firmware feeds may differ from upstream and must provide compatible packages.
 
 The SDK workflow intentionally builds only this LuCI application IPK. It does not compile yt-dlp or its full runtime dependency tree: doing so pulled unrelated native dependencies (including glib2) into the cross-build and failed due to host/target libc header contamination. Runtime dependencies are declared in the package metadata and must be installed from the router's matching feed.
 
 ## Build
 
-Copy this repository into an OpenWrt build tree as a package directory, select `luci-app-yt-dlp-manager` in menuconfig, and build it. The package requires `python3-light` and `python3-sqlite3` from the selected feed. Install a compatible `yt-dlp` executable separately before creating download tasks.
+Copy this repository into an OpenWrt build tree as a package directory, select `luci-app-yt-dlp-manager` in menuconfig, and build it. The package requires the Python runtime modules listed above from the selected feed. Install a compatible `yt-dlp` executable separately before creating download tasks.
 
 GitHub Actions builds a reference IPK against the official OpenWrt 24.10.5 qualcommax/ipq807x SDK, which uses the `aarch64_cortex-a53` package architecture. This is an architecture/ABI baseline, not a guarantee of binary compatibility with every ImmortalWrt vendor snapshot. The IPK build does not prove that all runtime dependencies are available on a particular router.
 

@@ -246,3 +246,36 @@ Next: repeat a one-fragment test with `--hls-use-mpegts --test`; capture the dir
 - Tracking: [GitHub Issue #1 — N=3 full HLS download completed](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
 
 Next: verify the complete 270.58 MiB file is playable for its full duration with audio/video sync and seeking; inspect file/container metadata if available. Then perform a separate N=4 comparison using the same video/format and unchanged other settings. Do not mark r8 ready until remaining LuCI/settings/log/security/cancellation acceptance criteria pass.
+
+## r8 LuCI-first code and packaging audit — 2026-12-14
+
+Current `main` was audited across the package Makefile, LuCI `overview.js`, Python common/manager/rpcd/worker modules, UCI defaults, ACL/menu, tests, README and GitHub Actions.
+
+### Confirmed r8 work
+
+- [ ] Align the actual LuCI worker with the tested YouTube route: use YouTube-specific `web_safari` player client, QuickJS when available, 45s socket timeout, retry/backoff for HTTP/extractor/fragments, native HLS where appropriate, and a separately configurable HLS/DASH fragment concurrency. Do not apply YouTube-specific extractor args to unrelated sites.
+- [ ] Remove worker `--no-warnings` suppression while keeping logs bounded and credentials out of output.
+- [ ] Add `python3-requests` and `python3-urllib3` to declared application runtime dependencies; the tested device currently needed manual installation of these packages to register RequestsRH.
+- [ ] Distinguish `max_concurrent` (parallel tasks) from `fragment_concurrency` (parallel HLS/DASH fragments); default task concurrency remains conservative and UI warns about multiplied resource use.
+- [ ] Add storage readiness reporting and pre-queue validation for existing mounted writable media storage; never silently create the target directory on flash.
+- [ ] Hide `.part`, fragment partial, and `.ytdl` resume sidecars from the completed-file list; avoid offering deletion of active download artifacts; sort/select the newest files deterministically.
+- [ ] Implement incremental live logs with offsets, close/terminal-state polling cleanup and scroll-aware following.
+- [ ] Handle RPC promise failures consistently; refresh settings from backend save response; add QuickJS, requests/urllib3 and accurate FFmpeg capability status to environment panel.
+- [ ] Decide whether browser-to-PC file retrieval belongs in r8. Current page lists/deletes router files but has no authenticated HTTP download endpoint; if included, design a permission-checked route rather than exposing raw paths.
+- [ ] Expand tests for YouTube argv/profile, fragment concurrency, storage validation, sidecar filtering, log offsets and settings persistence; current JS check is syntax-only.
+- [ ] Update README/architecture/install documentation from r4/r7 development statements after implementation is finalized.
+
+### Multi-router install inventory
+
+- Latest successful r7 build (workflow run 49213102129) produced two IPKs: `luci-app-yt-dlp-manager_0.2.0-r7_all.ipk` and `qjs-runtime_2026.06.04-r1_aarch64_cortex-a53.ipk`.
+- The LuCI application package is architecture-independent (`all`). QuickJS is target-specific (`aarch64_cortex-a53`, built with the OpenWrt 24.10.5 musl SDK) and declares `libatomic`.
+- yt-dlp is not bundled in either IPK; install a compatible yt-dlp executable separately. Cookie files are per-router credentials and must be copied separately with `chmod 600`.
+- The app package currently declares `luci-base`, `rpcd`, `python3-light`, `python3-sqlite3`, `python3-urllib`, and `python3-uuid`. Add `python3-requests` and `python3-urllib3` for the tested Requests handler. QuickJS's `libatomic` is a package dependency; FFmpeg/ffprobe remain optional.
+- Same CPU architecture is not sufficient proof of binary compatibility: verify `opkg print-architecture`, libc/ABI family, feed availability and compatible `libatomic` on each target. `all` app IPK is portable; qjs IPK is not universal across all aarch64 variants.
+
+### CI baseline
+
+- Static validation succeeded for `a88784e`: https://github.com/pxianghui/openwrt-yt-dlp-manager/actions/runs/49237742352. It validates syntax/unit tests and JavaScript parse, but not browser behavior.
+- The latest target IPK build success was r7, not r8: https://github.com/pxianghui/openwrt-yt-dlp-manager/actions/runs/49213102129.
+- No more unrelated-video CLI tests are required before r8 implementation. The next meaningful on-device acceptance run should be through the LuCI interface after r8 is built and installed.
+- Detailed audit: [GitHub Issue #1](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).

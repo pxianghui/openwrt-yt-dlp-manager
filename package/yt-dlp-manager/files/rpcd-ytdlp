@@ -13,7 +13,7 @@ SIGNATURES = {
     "get": {"id": ""},
     "files": {"limit": 32},
     "delete_file": {"name": ""},
-    "logs": {"id": ""},
+    "logs": {"id": "", "offset": 32},
     "settings": {},
     "add": {
         "url": "",
@@ -29,6 +29,7 @@ SIGNATURES = {
     "update_settings": {
         "download_dir": "",
         "max_concurrent": 32,
+        "fragment_concurrency": 32,
         "proxy": ""
     }
 }

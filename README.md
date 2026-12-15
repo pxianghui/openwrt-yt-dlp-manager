@@ -2,7 +2,7 @@
 
 A standalone LuCI application for managing yt-dlp downloads on OpenWrt and ImmortalWrt.
 
-> **Development status (R10 installed; R11 YouTube authentication fix under build and device acceptance):** R10 package `0.2.0-r10` and optional `qjs-runtime 2026.06.04-r1` passed the OpenWrt 24.10.5 `aarch64_cortex-a53` SDK build and R10 has been installed on the JDCloud RE-SS-01 running ImmortalWRT SNAPSHOT. R11 changes YouTube player-client selection when a Netscape cookie jar is present; its source-validation workflow has passed, while the updated SDK package build and device retest are pending. Full LuCI acceptance (page-driven download, live progress/logs, cancellation/resume, settings persistence, storage and ACL behavior) is still in progress. A previous r7 command-line YouTube VOD HLS download completed without FFmpeg (270.58 MiB; yt-dlp exit code 0), but full-file playback and A/V integrity have not yet been confirmed. This development branch is not a production release.
+> **Development status (R11 installed; YouTube download and live speed verified on device):** R11 package `0.2.0-r11` has passed source validation and the OpenWrt 24.10.5 `aarch64_cortex-a53` SDK build, and has been installed on the JDCloud RE-SS-01 running ImmortalWRT SNAPSHOT. After exporting a fresh, valid YouTube Netscape cookie jar, a YouTube video downloaded successfully through the manager and the LuCI task speed updated in real time. This confirms the R11 cookie-aware YouTube path and the live-speed display on the target device. Other LuCI acceptance items (non-YouTube site, live log refresh, cancellation/resume, settings persistence, storage/file safety and ACL behavior) remain to be verified. FFmpeg/ffprobe are still optional and are not installed on the current test device. This development branch is not yet a production release.
 
 ## Current implementation
 
@@ -18,11 +18,13 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 - Bounded task logs with incremental offsets, authentication-header redaction, free-space checks, and mounted-storage/write preflight checks.
 - LuCI dashboard for adding tasks, live progress and logs, router/process CPU and memory reporting, runtime/storage status, settings, and completed-file listing/deletion.
 - Backend unit tests and GitHub Actions source validation.
-- r7 real-device installation and one complete YouTube VOD HLS command-line download on JDCloud RE-SS-01; R10 package installation has since been reported by the maintainer.
+- r7 real-device installation and one complete YouTube VOD HLS command-line download on JDCloud RE-SS-01; R11 is now installed and a YouTube LuCI download plus live speed refresh have passed device acceptance after refreshing the cookie jar.
 
 ## R11 regression and device acceptance work
 
-- R10 `0.2.0-r10` is installed on RE-SS-01. R11 cookie-aware YouTube client selection is committed; source validation passed and the new versioned IPK build is pending.
+- R11 `0.2.0-r11` is installed on RE-SS-01. The R11 source-validation workflow and versioned SDK/IPK build passed.
+- Device acceptance passed for a YouTube video download initiated through LuCI and real-time download-speed updates. The first retest exposed an expired/invalid YouTube cookie session (`LOGIN_REQUIRED`); after the administrator re-exported a fresh Netscape cookie jar, the same workflow downloaded successfully.
+- This confirms that the plugin reads and passes the generic cookie jar and that yt-dlp accepts the refreshed YouTube session. It does not yet confirm compatibility with non-YouTube sites.
 - Verify the installed package versions and runtime dependencies, then compare the LuCI environment panel with direct SSH and ubus status results.
 - Verify the configured download directory is an existing writable mount under /mnt or /media; do not write media to flash overlay.
 - Run a short video download through LuCI and verify task-state updates, percent, speed, ETA, task logs, router/process CPU and memory reporting.
@@ -32,7 +34,7 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 - Verify temporary .part/.ytdl files are hidden and cannot be deleted through the completed-file API.
 - Verify Cookie ownership/mode, log redaction, and rpcd ACL behavior on the device.
 - Complete full-file duration, playback, seeking and A/V sync checks on the previous 270.58 MiB sample.
-- Test at least one non-YouTube site through the LuCI page. Site-specific extractor/network failures must be distinguished from plugin failures.
+- Test at least one non-YouTube site through the LuCI page. The worker passes the same generic Netscape cookie jar to yt-dlp for all sites; the file can contain cookies for multiple domains, but each site's own valid cookies must be present. A YouTube-only export does not authenticate other sites. Site-specific extractor/network failures must be distinguished from plugin failures.
 - Follow the detailed procedure in [R11 device acceptance checklist](docs/R10_DEVICE_ACCEPTANCE.md).
 - File transfer remains outside this plugin: use an administrator-configured Samba4 share or WebDAV service on the same mounted storage.
 - Keep FFmpeg optional. Test split-stream merge and audio extraction only after a compatible FFmpeg/ffprobe package is available.
@@ -72,7 +74,7 @@ Then restrict its permissions:
 
     chmod 600 /etc/yt-dlp-manager/cookies.txt
 
-The worker validates the file type, Netscape header, 4 MiB maximum size, restrictive permissions, and root ownership when running as root. A successful safety check proves only file format and permissions, not that the YouTube login session is current or accepted. For YouTube anti-bot prompts, export a fresh Netscape cookie file from a browser session that can play the target video; for troubleshooting, test it with yt-dlp directly before retrying the LuCI task. For migration, youtube-cookies.txt remains a fallback when cookies.txt is absent. Browser-wide exports may include credentials for many sites; review the export carefully and never commit or share it. Cookie contents and authentication header values are redacted from task logs.
+The worker validates the file type, Netscape header, 4 MiB maximum size, restrictive permissions, and root ownership when running as root. The same `/etc/yt-dlp-manager/cookies.txt` file is passed to yt-dlp for every supported website, not only YouTube. A Netscape cookie jar can contain entries for multiple domains; yt-dlp applies matching cookies to the corresponding site. Therefore, one file can serve multiple websites if it contains each site's own current, valid cookies and the site supports cookie-based authentication. A YouTube-only export does not provide login credentials for other sites. If combining exports, retain exactly one Netscape header and append the cookie records; do not expose the file because it contains account credentials. A successful safety check proves only file format and permissions, not that any site's session is current or accepted. For YouTube anti-bot prompts, export a fresh Netscape cookie file from a browser session that can play the target video; for another site, export cookies from a session that can access that site's content. Test with yt-dlp directly before retrying the LuCI task. For migration, `youtube-cookies.txt` remains a fallback when `cookies.txt` is absent. Browser-wide exports may include credentials for many sites; review the export carefully and never commit or share it. Cookie contents and authentication header values are redacted from task logs.
 
 ## Install packages
 
@@ -89,7 +91,7 @@ The LuCI application package uses architecture all and is portable across compat
 
 Copy this repository into an OpenWrt build tree as a package directory, select luci-app-yt-dlp-manager in menuconfig, and build it. Install a compatible yt-dlp executable separately before creating tasks.
 
-GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The R10 source-validation run passed 41 Python tests and the R10 package-build run produced the LuCI and QuickJS IPKs. The R11 source-validation run also passes after the YouTube cookie-aware player-client change; its versioned SDK build is in progress. A successful CI build does not prove that all device-side behavior or compatibility with every vendor snapshot/feed has passed.
+GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The R10 source-validation run passed 41 Python tests and the R10 package-build run produced the LuCI and QuickJS IPKs. The R11 source-validation run passed after the YouTube cookie-aware player-client change, and its versioned SDK build completed successfully. R11 is installed on the target device; a fresh-cookie YouTube LuCI download and live speed refresh have both been confirmed. A successful CI build does not prove compatibility with every device, site, vendor snapshot or feed.
 
 ## License
 

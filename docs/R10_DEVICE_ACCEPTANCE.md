@@ -4,14 +4,16 @@
 >
 > 目标设备：JDCloud RE-SS-01 / ImmortalWRT SNAPSHOT / **aarch64_cortex-a53**
 >
-> R10 `0.2.0-r10` 已安装在设备上；R11 是包含 YouTube 登录客户端选择修复的候选版本，必须等 SDK 构建通过后再安装。本文记录的是验收步骤，不代表所有项目已经通过。通过标准必须以路由器实际输出和操作结果为准。
+> R11 `0.2.0-r11` 已安装在设备上。2026-12-15 已通过重新导出有效 YouTube Cookies 后的 LuCI 视频下载测试，并确认下载速度实时更新。本文记录已通过项目及后续验收步骤；未实际测试的项目仍保持待验收状态。
 
 ## 1. 当前基线
 
-- R10 IPK 已通过 GitHub Actions 的 OpenWrt 24.10.5 SDK 构建；R11 候选版本的源代码验证通过，SDK 打包待完成。
-- R10 源代码验证工作流通过，包含 41 项 Python 单元测试，以及 JSON、Shell、LuCI JavaScript 检查。
-- R10 包已由设备管理员安装到 RE-SS-01。
-- 之前已有一条 YouTube 360p HLS 命令行完整下载记录：270.58 MiB，50 分 54 秒，yt-dlp 退出码 0；当时未安装 FFmpeg。此记录不等于 R10 LuCI 全链路验收通过。
+- R11 `0.2.0-r11` 源代码验证和 OpenWrt 24.10.5 `aarch64_cortex-a53` SDK/IPK 构建均已通过。
+- 源代码验证包含 41 项 Python 单元测试，以及 JSON、Shell、LuCI JavaScript 检查。
+- R11 包已由设备管理员安装到 RE-SS-01；yt-dlp `2026.12.12`、QuickJS 可用，FFmpeg/ffprobe 当前未安装。
+- 2026-12-15：首次 LuCI YouTube 测试因旧 Cookie 返回 `LOGIN_REQUIRED`；重新导出 Cookie 后，同一视频已通过 LuCI 正常下载，任务速度能够实时更新。
+- 本次实机结果确认 YouTube 登录 Cookie 传递与实时速度显示；百分比、ETA、实时日志、取消/续传及其他网站仍需分别验收。
+- 之前已有一条 YouTube 360p HLS 命令行完整下载记录：270.58 MiB，50 分 54 秒，yt-dlp 退出码 0；当时未安装 FFmpeg。
 - 当前最重要的是验证 LuCI 新建任务后，页面、rpcd/ubus、manager、worker、yt-dlp 和外置存储之间的真实工作链路。
 
 ## 2. 安全注意事项
@@ -280,7 +282,9 @@ rpcd ACL 的非 root 用户测试应使用单独测试账号完成；不要为�
 
 ## 13. 第十一阶段：跨网站兼容
 
-YouTube 已有历史命令行测试，但 R10 仍需要经过 LuCI 页面验证。
+YouTube 已于 2026-12-15 通过 R11 LuCI 实机下载测试（重新导出有效 Cookie 后成功），下载速度实时更新也已确认。非 YouTube 网站仍需要经过 LuCI 页面验证。
+
+**共用 Cookie 文件说明：** 当前 worker 对所有网站任务都传递同一个 `/etc/yt-dlp-manager/cookies.txt`。Netscape 格式文件可以包含多个域名的 Cookie，因此可以共用一个文件，但必须包含对应网站自己的有效 Cookie；仅导出 YouTube Cookie 不会自动登录其他网站。合并多个导出文件时只保留一个 Netscape 文件头，再合并 Cookie 记录。Cookie 是登录凭据，不要提交到仓库或发送给他人。
 
 建议顺序：
 
@@ -324,6 +328,8 @@ FFmpeg 安装成功后，再单独做分离音视频合并、MP3/M4A/Opus 提取
 | 取消和续传结果 | 待填写 |
 | 设置保存结果 | 待填写 |
 | 文件列表及删除结果 | 待填写 |
+| YouTube LuCI 下载 | **通过（2026-12-15，重新导出有效 Cookie 后）** |
+| 下载速度实时更新 | **通过（2026-12-15）** |
 | 非 YouTube 网站结果 | 待填写 |
 | 问题及对应日志 | 待填写 |
 

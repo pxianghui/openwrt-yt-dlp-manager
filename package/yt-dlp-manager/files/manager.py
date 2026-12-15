@@ -35,6 +35,127 @@ _VERSION_CACHE = {
 }
 _VERSION_CACHE_LOCK = threading.Lock()
 _VERSION_CACHE_TTL = 600
+_PROCESS_USAGE_SAMPLES = {}
+_SYSTEM_CPU_SAMPLE = None
+
+
+def _system_resources():
+    """Read device CPU, memory and load directly from /proc; spawn no helper processes."""
+    global _SYSTEM_CPU_SAMPLE
+    result = {
+        "cpu_percent": None,
+        "memory_total_bytes": 0,
+        "memory_used_bytes": 0,
+        "memory_available_bytes": 0,
+        "load_1m": None,
+        "cpu_cores": max(1, os.cpu_count() or 1)
+    }
+
+    try:
+        memory = {}
+        with open("/proc/meminfo", "r", encoding="ascii") as handle:
+            for line in handle:
+                key, separator, value = line.partition(":")
+                if separator and key in ("MemTotal", "MemAvailable"):
+                    memory[key] = int(value.strip().split()[0]) * 1024
+        total = memory.get("MemTotal", 0)
+        available = memory.get("MemAvailable", 0)
+        if total > 0:
+            result["memory_total_bytes"] = total
+            result["memory_available_bytes"] = available
+            result["memory_used_bytes"] = max(0, total - available)
+    except (OSError, ValueError, IndexError):
+        pass
+
+    try:
+        with open("/proc/loadavg", "r", encoding="ascii") as handle:
+            result["load_1m"] = float(handle.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        pass
+
+    try:
+        with open("/proc/stat", "r", encoding="ascii") as handle:
+            fields = handle.readline().split()
+        if fields and fields[0] == "cpu" and len(fields) >= 5:
+            counters = [int(value) for value in fields[1:9]]
+            total_ticks = sum(counters)
+            idle_ticks = counters[3] + counters[4]
+            now = time.monotonic()
+            previous = _SYSTEM_CPU_SAMPLE
+            if previous is not None:
+                delta_total = total_ticks - previous[0]
+                delta_idle = idle_ticks - previous[1]
+                if delta_total > 0:
+                    result["cpu_percent"] = round(
+                        max(0.0, min(100.0, (delta_total - delta_idle) * 100.0 / delta_total)), 1
+                    )
+            _SYSTEM_CPU_SAMPLE = (total_ticks, idle_ticks, now)
+    except (OSError, ValueError, IndexError):
+        pass
+
+    return result
+
+
+def _read_process_group_usage(worker_pids):
+    """Sample CPU time and RSS for worker + yt-dlp child processes in each worker process group."""
+    wanted = {int(pid) for pid in worker_pids if pid and int(pid) > 1}
+    if not wanted:
+        _PROCESS_USAGE_SAMPLES.clear()
+        return {}
+
+    totals = {pid: [0, 0] for pid in wanted}
+    try:
+        entries = os.scandir("/proc")
+    except OSError:
+        return {}
+
+    with entries:
+        for entry in entries:
+            if not entry.name.isdigit():
+                continue
+            try:
+                with open(os.path.join("/proc", entry.name, "stat"), "r", encoding="ascii") as handle:
+                    raw = handle.read()
+                # comm is parenthesized and may itself contain spaces or ')'.
+                fields = raw[raw.rfind(")") + 2:].split()
+                process_group = int(fields[2])
+                if process_group not in wanted:
+                    continue
+                cpu_ticks = int(fields[11]) + int(fields[12])
+                resident_pages = max(0, int(fields[21]))
+                totals[process_group][0] += cpu_ticks
+                totals[process_group][1] += resident_pages
+            except (OSError, ValueError, IndexError):
+                continue
+
+    now = time.monotonic()
+    ticks_per_second = float(os.sysconf("SC_CLK_TCK"))
+    page_size = int(os.sysconf("SC_PAGE_SIZE"))
+    cpu_count = float(max(1, os.cpu_count() or 1))
+    result = {}
+    for pid in wanted:
+        cpu_ticks, resident_pages = totals[pid]
+        previous = _PROCESS_USAGE_SAMPLES.get(pid)
+        cpu_percent = None
+        if previous is not None:
+            elapsed = now - previous[1]
+            if elapsed > 0 and cpu_ticks >= previous[0]:
+                # Normalize against all router cores so the result is 0..100%.
+                cpu_percent = round(
+                    max(0.0, min(100.0, (cpu_ticks - previous[0]) * 100.0 /
+                                 ticks_per_second / elapsed / cpu_count)), 1
+                )
+        _PROCESS_USAGE_SAMPLES[pid] = (cpu_ticks, now)
+        result[pid] = {
+            "cpu_percent": cpu_percent,
+            "memory_bytes": resident_pages * page_size
+        }
+
+    for pid in list(_PROCESS_USAGE_SAMPLES):
+        if pid not in wanted:
+            _PROCESS_USAGE_SAMPLES.pop(pid, None)
+
+    return result
 
 
 def _module_status(module):
@@ -132,6 +253,7 @@ def api_status():
         "version_checking": version_checking,
         "cookies": _cookie_status(),
         "storage": storage_status(config.get("download_dir"), probe_write=False),
+        "resources": _system_resources(),
         "counts": counts
     }
 
@@ -140,7 +262,20 @@ def api_list(params):
     limit = max(1, min(int(params.get("limit", 50)), 200))
     with connect_db() as db:
         rows = db.execute("SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
-    return {"tasks": [task_summary(row) for row in rows]}
+
+    active_pids = {
+        int(row["worker_pid"]) for row in rows
+        if row["status"] == "running" and row["worker_pid"]
+    }
+    usage = _read_process_group_usage(active_pids)
+    tasks = []
+    for row in rows:
+        task = task_summary(row)
+        pid = row["worker_pid"]
+        task["resource"] = usage.get(int(pid)) if pid and row["status"] == "running" else None
+        tasks.append(task)
+
+    return {"tasks": tasks}
 
 
 def api_get(params):

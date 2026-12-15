@@ -56,7 +56,7 @@ class WorkerCommandTests(unittest.TestCase):
                 handle.write("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tTEST\tVALUE\n")
             os.chmod(cookie_path, 0o600)
             task = {
-                "url": "https://example.com/video", "mode": "video",
+                "url": "https://www.youtube.com/watch?v=example", "mode": "video",
                 "quality": "best", "playlist": 0, "subtitles": 0,
                 "thumbnail": 0, "audio_format": "mp3"
             }
@@ -64,6 +64,7 @@ class WorkerCommandTests(unittest.TestCase):
                 command = worker.build_command(task, {"proxy": ""}, "/mnt/disk/videos")
         self.assertIn("--cookies", command)
         self.assertEqual(command[command.index("--cookies") + 1], cookie_path)
+        self.assertNotIn("youtube:player_client=web_safari", command)
 
     @patch("worker.shutil.which")
     def test_command_rejects_insecure_youtube_cookie_file(self, which):
@@ -105,12 +106,13 @@ class WorkerCommandTests(unittest.TestCase):
             "mode": "video", "quality": "360", "playlist": 0,
             "subtitles": 0, "thumbnail": 0, "audio_format": "mp3"
         }
-        youtube = worker.build_command(dict(common, url="https://www.youtube.com/watch?v=example"), {}, "/mnt/disk/videos")
-        other = worker.build_command(dict(common, url="https://video.example.org/watch/1"), {}, "/mnt/disk/videos")
+        with patch("worker.cookie_file", return_value=None):
+            youtube = worker.build_command(dict(common, url="https://www.youtube.com/watch?v=example"), {}, "/mnt/disk/videos")
+            other = worker.build_command(dict(common, url="https://video.example.org/watch/1"), {}, "/mnt/disk/videos")
         self.assertIn("youtube:player_client=web_safari", youtube)
         self.assertIn("--downloader", youtube)
         self.assertEqual(youtube[youtube.index("--downloader") + 1], "m3u8:native")
-        self.assertIn("youtube:player_client=web_safari", other)
+        self.assertNotIn("youtube:player_client=web_safari", other)
         self.assertNotIn("--downloader", other)
 
     @patch("worker.shutil.which")

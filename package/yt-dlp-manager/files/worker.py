@@ -99,8 +99,13 @@ def build_command(task, config, download_dir):
     if not task["playlist"]:
         command.append("--no-playlist")
 
-    # Namespaced to YouTube only; other site extractors are not changed.
-    command.extend(["--extractor-args", "youtube:player_client=web_safari"])
+    # Let yt-dlp choose its authentication-aware YouTube clients when a
+    # signed-in cookie jar is available. Without cookies, keep the tested
+    # Safari HLS profile as a no-FFmpeg compatibility fallback.
+    cookies = cookie_file()
+    youtube_url = is_youtube_url(task["url"])
+    if youtube_url and not cookies:
+        command.extend(["--extractor-args", "youtube:player_client=web_safari"])
 
     # QuickJS is optional and additive to yt-dlp's normal JS runtime discovery.
     if shutil.which("qjs"):
@@ -127,7 +132,6 @@ def build_command(task, config, download_dir):
     proxy = validate_proxy(config.get("proxy", ""))
     if proxy:
         command.extend(["--proxy", proxy])
-    cookies = cookie_file()
     if cookies:
         command.extend(["--cookies", cookies])
     command.extend(["--", task["url"]])

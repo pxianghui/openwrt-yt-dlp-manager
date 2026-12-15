@@ -2,7 +2,7 @@
 
 A standalone LuCI application for managing yt-dlp downloads on OpenWrt and ImmortalWrt.
 
-> **Development status (r8 in progress):** the r7 package installed on a JDCloud RE-SS-01 running ImmortalWrt SNAPSHOT r0-c2c5ad6. On that device, a YouTube VOD HLS download completed without FFmpeg (270.58 MiB; yt-dlp exit code 0); full-file playback and integrity have not yet been confirmed. The r8 branch now integrates the tested YouTube request profile into the worker, adds general multi-site retry settings, storage preflight checks, incremental logs, runtime diagnostics, and safer file listing. The final source-validation workflow passed (34 Python tests plus JS/JSON/shell checks); the target-IPK SDK build and device acceptance are still pending. Do not treat this development branch as a production release.
+> **Development status (R11 installed; YouTube download and live speed verified on device):** R11 package `0.2.0-r11` has passed source validation and the OpenWrt 24.10.5 `aarch64_cortex-a53` SDK build, and has been installed on the JDCloud RE-SS-01 running ImmortalWRT SNAPSHOT. After exporting a fresh, valid YouTube Netscape cookie jar, a YouTube video downloaded successfully through the manager and the LuCI task speed updated in real time. This confirms the R11 cookie-aware YouTube path and the live-speed display on the target device. Other LuCI acceptance items (non-YouTube site, live log refresh, cancellation/resume, settings persistence, storage/file safety and ACL behavior) remain to be verified. FFmpeg/ffprobe are still optional and are not installed on the current test device. This development branch is not yet a production release.
 
 ## Current implementation
 
@@ -11,23 +11,33 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 - rpcd executable plugin with a narrow ubus method allowlist.
 - URL, format, proxy, queue-size, task-concurrency, and HLS/DASH fragment-concurrency validation.
 - yt-dlp launched with an argv array, never through a shell command string.
-- Namespaced YouTube player-client profile; unrelated site extractors remain yt-dlp-managed.
+- With an administrator-supplied cookie jar, let yt-dlp automatically select authentication-aware YouTube player clients; without cookies, retain the tested `web_safari` profile and native-HLS fallback for YouTube on routers without FFmpeg.
 - Generic socket timeout, retry/backoff, and configurable fragment concurrency.
 - Optional QuickJS integration that does not disable other yt-dlp JavaScript runtimes.
 - Generic Netscape cookie jar with strict permissions and legacy YouTube-cookie filename fallback.
 - Bounded task logs with incremental offsets, authentication-header redaction, free-space checks, and mounted-storage/write preflight checks.
-- LuCI dashboard for adding tasks, progress, live task logs, runtime/storage status, settings, and completed-file listing/deletion.
+- LuCI dashboard for adding tasks, live progress and logs, router/process CPU and memory reporting, runtime/storage status, settings, and completed-file listing/deletion.
 - Backend unit tests and GitHub Actions source validation.
-- r7 real-device installation and one complete YouTube VOD HLS download on JDCloud RE-SS-01.
+- r7 real-device installation and one complete YouTube VOD HLS command-line download on JDCloud RE-SS-01; R11 is now installed and a YouTube LuCI download plus live speed refresh have passed device acceptance after refreshing the cookie jar.
 
-## Remaining r8 acceptance work
+## R11 regression and device acceptance work
 
-- Run Python unit tests, LuCI JavaScript syntax validation, and package build CI on the r8 branch.
-- Install the r8 IPKs on the JDCloud RE-SS-01 and verify the LuCI page, UCI settings persistence, storage preflight, live logs, cancellation, and resume.
-- Verify the completed 270.58 MiB sample plays from start to finish with correct duration, A/V sync, and seeking.
-- Confirm cookie redaction, root ownership/mode checks, and rpcd ACL behavior on-device.
-- File transfer is intentionally handled outside this plugin: keep completed media on the router's mounted storage and access it through an administrator-configured Samba4 share or WebDAV service.
-- Keep FFmpeg optional. Test its merge/audio-extraction path only on a target where a compatible package is available.
+- R11 `0.2.0-r11` is installed on RE-SS-01. The R11 source-validation workflow and versioned SDK/IPK build passed.
+- Device acceptance passed for a YouTube video download initiated through LuCI and real-time download-speed updates. The first retest exposed an expired/invalid YouTube cookie session (`LOGIN_REQUIRED`); after the administrator re-exported a fresh Netscape cookie jar, the same workflow downloaded successfully.
+- This confirms that the plugin reads and passes the generic cookie jar and that yt-dlp accepts the refreshed YouTube session. It does not yet confirm compatibility with non-YouTube sites.
+- Verify the installed package versions and runtime dependencies, then compare the LuCI environment panel with direct SSH and ubus status results.
+- Verify the configured download directory is an existing writable mount under /mnt or /media; do not write media to flash overlay.
+- Run a short video download through LuCI and verify task-state updates, percent, speed, ETA, task logs, router/process CPU and memory reporting.
+- Close and reopen the browser during a download to confirm the backend worker continues independently.
+- Verify cancellation, preservation of yt-dlp resume sidecars, and a subsequent resume attempt using a disposable test URL.
+- Verify task/fragment concurrency, proxy and download-directory settings persist across page reloads.
+- Verify temporary .part/.ytdl files are hidden and cannot be deleted through the completed-file API.
+- Verify Cookie ownership/mode, log redaction, and rpcd ACL behavior on the device.
+- Complete full-file duration, playback, seeking and A/V sync checks on the previous 270.58 MiB sample.
+- Test at least one non-YouTube site through the LuCI page. The worker passes the same generic Netscape cookie jar to yt-dlp for all sites; the file can contain cookies for multiple domains, but each site's own valid cookies must be present. A YouTube-only export does not authenticate other sites. Site-specific extractor/network failures must be distinguished from plugin failures.
+- Follow the detailed procedure in [R11 device acceptance checklist](docs/R10_DEVICE_ACCEPTANCE.md).
+- File transfer remains outside this plugin: use an administrator-configured Samba4 share or WebDAV service on the same mounted storage.
+- Keep FFmpeg optional. Test split-stream merge and audio extraction only after a compatible FFmpeg/ffprobe package is available.
 
 ## Accessing completed downloads
 
@@ -52,7 +62,7 @@ FFmpeg and ffprobe are optional. They enable merging separate adaptive video/aud
 
 For YouTube, the official zipimport yt-dlp executable bundles the EJS challenge scripts but needs a supported external JavaScript runtime. The reference build workflow produces a separate qjs-runtime IPK for the aarch64_cortex-a53 musl ABI baseline. When /usr/bin/qjs is present, the worker adds --js-runtimes quickjs without disabling other yt-dlp JavaScript runtimes.
 
-The worker passes youtube:player_client=web_safari in the YouTube extractor-argument namespace. This does not change unrelated site extractors. For YouTube URLs without FFmpeg, native HLS is selected based on the successful device test. The application does not force native HLS for unrelated sites or live streams. For another website, if a download fails specifically because the HLS downloader cannot find FFmpeg, the worker retries once with the native HLS downloader. Live HLS or advanced manifest features may still be unsupported by the native downloader.
+When a Netscape cookie file is present, the worker passes it with --cookies and leaves youtube:player_client unspecified so yt-dlp can choose its authentication-aware clients. Without a cookie file, it retains youtube:player_client=web_safari as the tested no-FFmpeg HLS compatibility profile. For YouTube URLs without FFmpeg, native HLS remains enabled based on the previous successful device test. The application does not force native HLS for unrelated sites or live streams. For another website, if a download fails specifically because the HLS downloader cannot find FFmpeg, the worker retries once with the native HLS downloader. Live HLS or advanced manifest features may still be unsupported by the native downloader.
 
 ### Optional website cookies
 
@@ -64,13 +74,13 @@ Then restrict its permissions:
 
     chmod 600 /etc/yt-dlp-manager/cookies.txt
 
-The worker validates the file type, Netscape header, 4 MiB maximum size, restrictive permissions, and root ownership when running as root. For migration, youtube-cookies.txt remains a fallback when cookies.txt is absent. Browser-wide exports may include credentials for many sites; review the export carefully and never commit or share it. Cookie contents and authentication header values are redacted from task logs.
+The worker validates the file type, Netscape header, 4 MiB maximum size, restrictive permissions, and root ownership when running as root. The same `/etc/yt-dlp-manager/cookies.txt` file is passed to yt-dlp for every supported website, not only YouTube. A Netscape cookie jar can contain entries for multiple domains; yt-dlp applies matching cookies to the corresponding site. Therefore, one file can serve multiple websites if it contains each site's own current, valid cookies and the site supports cookie-based authentication. A YouTube-only export does not provide login credentials for other sites. If combining exports, retain exactly one Netscape header and append the cookie records; do not expose the file because it contains account credentials. A successful safety check proves only file format and permissions, not that any site's session is current or accepted. For YouTube anti-bot prompts, export a fresh Netscape cookie file from a browser session that can play the target video; for another site, export cookies from a session that can access that site's content. Test with yt-dlp directly before retrying the LuCI task. For migration, `youtube-cookies.txt` remains a fallback when `cookies.txt` is absent. Browser-wide exports may include credentials for many sites; review the export carefully and never commit or share it. Cookie contents and authentication header values are redacted from task logs.
 
 ## Install packages
 
 The reference workflow builds two IPKs:
 
-1. luci-app-yt-dlp-manager_0.2.0-r8_all.ipk — architecture-independent LuCI application and backend.
+1. luci-app-yt-dlp-manager_0.2.0-r11_all.ipk — architecture-independent LuCI application and backend.
 2. qjs-runtime_2026.06.04-r1_aarch64_cortex-a53.ipk — optional target-specific QuickJS runtime; requires a compatible libatomic package.
 
 yt-dlp is installed separately. The LuCI package declares Python runtime dependencies, which are resolved from the router's configured feeds. Cookies are per-router credentials and are never part of an IPK. FFmpeg/ffprobe remain optional packages.
@@ -81,7 +91,7 @@ The LuCI application package uses architecture all and is portable across compat
 
 Copy this repository into an OpenWrt build tree as a package directory, select luci-app-yt-dlp-manager in menuconfig, and build it. Install a compatible yt-dlp executable separately before creating tasks.
 
-GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The package build workflow produces the LuCI and QuickJS IPKs; a successful CI build does not prove compatibility with every vendor snapshot or feed.
+GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The R10 source-validation run passed 41 Python tests and the R10 package-build run produced the LuCI and QuickJS IPKs. The R11 source-validation run passed after the YouTube cookie-aware player-client change, and its versioned SDK build completed successfully. R11 is installed on the target device; a fresh-cookie YouTube LuCI download and live speed refresh have both been confirmed. A successful CI build does not prove compatibility with every device, site, vendor snapshot or feed.
 
 ## License
 

@@ -1,14 +1,14 @@
-# R10 路由器实机验收清单
+# R11 路由器实机验收清单
 
-> 适用版本：**luci-app-yt-dlp-manager 0.2.0-r10**
+> 适用版本：**luci-app-yt-dlp-manager 0.2.0-r11**
 >
 > 目标设备：JDCloud RE-SS-01 / ImmortalWRT SNAPSHOT / **aarch64_cortex-a53**
 >
-> 本文记录的是验收步骤，不代表所有项目已经通过。通过标准必须以路由器实际输出和操作结果为准。
+> R10 `0.2.0-r10` 已安装在设备上；R11 是包含 YouTube 登录客户端选择修复的候选版本，必须等 SDK 构建通过后再安装。本文记录的是验收步骤，不代表所有项目已经通过。通过标准必须以路由器实际输出和操作结果为准。
 
 ## 1. 当前基线
 
-- R10 IPK 已通过 GitHub Actions 的 OpenWrt 24.10.5 SDK 构建。
+- R10 IPK 已通过 GitHub Actions 的 OpenWrt 24.10.5 SDK 构建；R11 候选版本的源代码验证通过，SDK 打包待完成。
 - R10 源代码验证工作流通过，包含 41 项 Python 单元测试，以及 JSON、Shell、LuCI JavaScript 检查。
 - R10 包已由设备管理员安装到 RE-SS-01。
 - 之前已有一条 YouTube 360p HLS 命令行完整下载记录：270.58 MiB，50 分 54 秒，yt-dlp 退出码 0；当时未安装 FFmpeg。此记录不等于 R10 LuCI 全链路验收通过。
@@ -52,7 +52,7 @@ ps w | grep '[m]anager.py'
 
 验收标准：
 
-- LuCI 包版本应为 0.2.0-r10。
+- 更新后 LuCI 包版本应为 0.2.0-r11。
 - 应用包架构为 all。
 - QuickJS 如已安装，应能找到 /usr/bin/qjs。
 - requests 和 urllib3 能正常导入。
@@ -262,6 +262,9 @@ done
 - 未配置 Cookie 时，页面应显示“未配置（可选）”。
 - 配置后，页面只显示文件安全状态，不显示 Cookie 内容。
 - Cookie 文件应为 root 所有，权限严格为 600。
+- `configured: true` 和 `safe: true` 只代表文件存在且权限/格式检查通过，不代表 YouTube 登录会话有效。
+- YouTube 出现“Sign in to confirm you're not a bot”时，应从能正常播放目标视频的已登录浏览器重新导出 Netscape Cookie；不要上传或分享 Cookie 文件。
+- R11 有 Cookie 时让 yt-dlp 自动选择支持登录的 YouTube 客户端；无 Cookie 时才保留 `web_safari` 兼容配置。
 - 日志中不能出现 Cookie 或 Authorization 值。
 - 不要上传 Cookie 文件或包含 Cookie 内容的日志。
 

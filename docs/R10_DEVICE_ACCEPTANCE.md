@@ -268,6 +268,14 @@ done
 - 日志中不能出现 Cookie 或 Authorization 值。
 - 不要上传 Cookie 文件或包含 Cookie 内容的日志。
 
+可在路由器上先独立验证 Cookie 是否被 YouTube 接受（仅解析信息，不下载媒体）：
+
+~~~sh
+yt-dlp --cookies /etc/yt-dlp-manager/cookies.txt --simulate --skip-download "https://www.youtube.com/watch?v=替换为视频ID"
+~~~
+
+如果此命令仍返回“Sign in to confirm you're not a bot”，先重新导出浏览器 Cookie；如果命令成功而 LuCI 任务失败，再检查插件版本和页面任务日志。
+
 rpcd ACL 的非 root 用户测试应使用单独测试账号完成；不要为了测试修改现有管理员账号权限。
 
 ## 13. 第十一阶段：跨网站兼容

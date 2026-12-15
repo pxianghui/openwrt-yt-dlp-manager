@@ -2,7 +2,7 @@
 
 A standalone LuCI application for managing yt-dlp downloads on OpenWrt and ImmortalWrt.
 
-> **Development status (r8 in progress):** the r7 package installed on a JDCloud RE-SS-01 running ImmortalWrt SNAPSHOT r0-c2c5ad6. On that device, a YouTube VOD HLS download completed without FFmpeg (270.58 MiB; yt-dlp exit code 0); full-file playback and integrity have not yet been confirmed. The r8 branch now integrates the tested YouTube request profile into the worker, adds general multi-site retry settings, storage preflight checks, incremental logs, runtime diagnostics, and safer file listing. The final source-validation workflow passed (34 Python tests plus JS/JSON/shell checks); the target-IPK SDK build and device acceptance are still pending. Do not treat this development branch as a production release.
+> **Development status (R10 installed; device acceptance in progress):** R10 package `0.2.0-r10` and the optional `qjs-runtime 2026.06.04-r1` passed the OpenWrt 24.10.5 `aarch64_cortex-a53` SDK build. The source-validation workflow passed 41 Python unit tests plus JSON, shell, and LuCI JavaScript checks. The maintainer reports that R10 has been installed on a JDCloud RE-SS-01 running ImmortalWRT SNAPSHOT. Full R10 LuCI device acceptance (page-driven download, live progress/logs, cancellation/resume, settings persistence, storage and ACL behavior) is still in progress. A previous r7 command-line YouTube VOD HLS download completed without FFmpeg (270.58 MiB; yt-dlp exit code 0), but full-file playback and A/V integrity have not yet been confirmed. This development branch is not a production release.
 
 ## Current implementation
 
@@ -16,18 +16,26 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 - Optional QuickJS integration that does not disable other yt-dlp JavaScript runtimes.
 - Generic Netscape cookie jar with strict permissions and legacy YouTube-cookie filename fallback.
 - Bounded task logs with incremental offsets, authentication-header redaction, free-space checks, and mounted-storage/write preflight checks.
-- LuCI dashboard for adding tasks, progress, live task logs, runtime/storage status, settings, and completed-file listing/deletion.
+- LuCI dashboard for adding tasks, live progress and logs, router/process CPU and memory reporting, runtime/storage status, settings, and completed-file listing/deletion.
 - Backend unit tests and GitHub Actions source validation.
-- r7 real-device installation and one complete YouTube VOD HLS download on JDCloud RE-SS-01.
+- r7 real-device installation and one complete YouTube VOD HLS command-line download on JDCloud RE-SS-01; R10 package installation has since been reported by the maintainer.
 
-## Remaining r8 acceptance work
+## R10 device acceptance work
 
-- Run Python unit tests, LuCI JavaScript syntax validation, and package build CI on the r8 branch.
-- Install the r8 IPKs on the JDCloud RE-SS-01 and verify the LuCI page, UCI settings persistence, storage preflight, live logs, cancellation, and resume.
-- Verify the completed 270.58 MiB sample plays from start to finish with correct duration, A/V sync, and seeking.
-- Confirm cookie redaction, root ownership/mode checks, and rpcd ACL behavior on-device.
-- File transfer is intentionally handled outside this plugin: keep completed media on the router's mounted storage and access it through an administrator-configured Samba4 share or WebDAV service.
-- Keep FFmpeg optional. Test its merge/audio-extraction path only on a target where a compatible package is available.
+- R10 package build and source-validation CI have passed; the package is reported installed on RE-SS-01.
+- Verify the installed package versions and runtime dependencies, then compare the LuCI environment panel with direct SSH and ubus status results.
+- Verify the configured download directory is an existing writable mount under /mnt or /media; do not write media to flash overlay.
+- Run a short video download through LuCI and verify task-state updates, percent, speed, ETA, task logs, router/process CPU and memory reporting.
+- Close and reopen the browser during a download to confirm the backend worker continues independently.
+- Verify cancellation, preservation of yt-dlp resume sidecars, and a subsequent resume attempt using a disposable test URL.
+- Verify task/fragment concurrency, proxy and download-directory settings persist across page reloads.
+- Verify temporary .part/.ytdl files are hidden and cannot be deleted through the completed-file API.
+- Verify Cookie ownership/mode, log redaction, and rpcd ACL behavior on the device.
+- Complete full-file duration, playback, seeking and A/V sync checks on the previous 270.58 MiB sample.
+- Test at least one non-YouTube site through the LuCI page. Site-specific extractor/network failures must be distinguished from plugin failures.
+- Follow the detailed procedure in [R10 device acceptance checklist](docs/R10_DEVICE_ACCEPTANCE.md).
+- File transfer remains outside this plugin: use an administrator-configured Samba4 share or WebDAV service on the same mounted storage.
+- Keep FFmpeg optional. Test split-stream merge and audio extraction only after a compatible FFmpeg/ffprobe package is available.
 
 ## Accessing completed downloads
 
@@ -70,7 +78,7 @@ The worker validates the file type, Netscape header, 4 MiB maximum size, restric
 
 The reference workflow builds two IPKs:
 
-1. luci-app-yt-dlp-manager_0.2.0-r8_all.ipk — architecture-independent LuCI application and backend.
+1. luci-app-yt-dlp-manager_0.2.0-r10_all.ipk — architecture-independent LuCI application and backend.
 2. qjs-runtime_2026.06.04-r1_aarch64_cortex-a53.ipk — optional target-specific QuickJS runtime; requires a compatible libatomic package.
 
 yt-dlp is installed separately. The LuCI package declares Python runtime dependencies, which are resolved from the router's configured feeds. Cookies are per-router credentials and are never part of an IPK. FFmpeg/ffprobe remain optional packages.
@@ -81,7 +89,7 @@ The LuCI application package uses architecture all and is portable across compat
 
 Copy this repository into an OpenWrt build tree as a package directory, select luci-app-yt-dlp-manager in menuconfig, and build it. Install a compatible yt-dlp executable separately before creating tasks.
 
-GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The package build workflow produces the LuCI and QuickJS IPKs; a successful CI build does not prove compatibility with every vendor snapshot or feed.
+GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The R10 source-validation run passed 41 Python tests; the R10 package-build run produced the LuCI and QuickJS IPKs. A successful CI build does not prove that all device-side behavior or compatibility with every vendor snapshot/feed has passed.
 
 ## License
 

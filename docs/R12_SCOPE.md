@@ -7,7 +7,7 @@ R11 `0.2.0-r11` is the accepted device baseline. R12 work is developed on a sepa
 ### Download task page
 
 - Remove router-wide CPU and memory usage displays.
-- Remove per-download-process CPU and memory usage displays.
+- Remove per-download-process CPU and memory usage displays and stop the unused `/proc` process/resource sampling to reduce router overhead.
 - Keep task progress, transferred/total bytes, live speed, and ETA.
 - Clicking the task name opens the corresponding completed media file through the configured WebDAV service when the task is complete and the file is verified.
 - For queued, running, failed, cancelled, or otherwise unavailable tasks, clicking the task name opens task logs/details instead.

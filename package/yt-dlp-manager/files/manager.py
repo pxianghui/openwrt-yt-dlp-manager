@@ -12,7 +12,8 @@ import uuid
 from common import (
     TERMINAL, connect_db, get_config, has_storage_mount, list_files, process_alive,
     require_storage_ready, row_dict, storage_status, task_log_path, task_summary,
-    update_task, validate_download_dir, validate_proxy, validate_task, worker_matches
+    update_task, validate_download_dir, validate_proxy, validate_task, webdav_file_url,
+    webdav_status, worker_matches
 )
 
 SOCKET_PATH = os.environ.get("YTDLPM_SOCKET", "/var/run/yt-dlp-manager.sock")
@@ -253,6 +254,7 @@ def api_status():
         "version_checking": version_checking,
         "cookies": _cookie_status(),
         "storage": storage_status(config.get("download_dir"), probe_write=False),
+        "webdav": webdav_status(config),
         "resources": _system_resources(),
         "counts": counts
     }
@@ -263,6 +265,8 @@ def api_list(params):
     with connect_db() as db:
         rows = db.execute("SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
 
+    config = get_config()
+    dav = webdav_status(config)
     active_pids = {
         int(row["worker_pid"]) for row in rows
         if row["status"] == "running" and row["worker_pid"]
@@ -273,6 +277,8 @@ def api_list(params):
         task = task_summary(row)
         pid = row["worker_pid"]
         task["resource"] = usage.get(int(pid)) if pid and row["status"] == "running" else None
+        task["webdav_url"] = (webdav_file_url(task.get("filename", ""), config=config, status=dav)
+                              if row["status"] == "completed" else "")
         tasks.append(task)
 
     return {"tasks": tasks}
@@ -359,8 +365,10 @@ def api_settings():
     config["download_dir"] = validate_download_dir(config.get("download_dir"))
     config["max_concurrent"] = max(1, min(int(config.get("max_concurrent", 1)), 3))
     config["fragment_concurrency"] = max(1, min(int(config.get("fragment_concurrency", 3)), 4))
+    config["webdav_port"] = int(config.get("webdav_port", 5000))
     config["proxy"] = config.get("proxy", "")
-    return {"settings": config, "storage": storage_status(config["download_dir"], probe_write=False)}
+    return {"settings": config, "storage": storage_status(config["download_dir"], probe_write=False),
+            "webdav": webdav_status(config)}
 
 
 def api_add(params):
@@ -455,6 +463,14 @@ def api_update_settings(params):
         new_values["fragment_concurrency"] = str(value)
     if "proxy" in params:
         new_values["proxy"] = validate_proxy(params["proxy"])
+    if "webdav_port" in params:
+        try:
+            port = int(params["webdav_port"])
+        except (TypeError, ValueError):
+            raise ValueError("WebDAV 端口必须是整数")
+        if port < 1 or port > 65535:
+            raise ValueError("WebDAV 端口必须是 1 到 65535")
+        new_values["webdav_port"] = str(port)
     if not new_values:
         raise ValueError("没有需要更新的设置")
     target_dir = new_values.get("download_dir", current.get("download_dir"))

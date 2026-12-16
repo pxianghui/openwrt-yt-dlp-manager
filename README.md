@@ -41,7 +41,7 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 
 ## Accessing completed downloads
 
-R12 can open a completed task's media file through WebDAV. In LuCI, set the WebDAV port (default `5000`); the link host is derived from the router's configured LAN IPv4 address. The WebDAV service must be configured separately, listen on the LAN address (or all interfaces), and share the same directory configured as yt-dlp's download directory. The plugin checks whether the LAN endpoint responds and only creates a direct link for a verified completed file inside that directory. If WebDAV is unavailable, the task name opens its task details/logs instead.
+R12 can open a completed task's media file through WebDAV. In LuCI, set the WebDAV port (default `5000`); the link host is derived from the router's configured LAN IPv4 address. The WebDAV service must be configured separately, listen on the LAN address (or all interfaces), and share the same directory configured as yt-dlp's download directory. The plugin probes the LAN endpoint with WebDAV PROPFIND (or accepts an authentication challenge) and only creates a direct link for a verified completed file inside that directory. If WebDAV is unavailable, the task name opens its task details/logs instead.
 
 This integration does not install, start, or configure the WebDAV daemon, and it does not embed credentials in URLs. Configure WebDAV authentication and firewall access in the daemon itself.
 

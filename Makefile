@@ -6,7 +6,7 @@ LUCI_PKGARCH:=all
 PKG_NAME:=luci-app-yt-dlp-manager
 PKG_VERSION:=0.2.0
 # R11: use yt-dlp's authentication-aware YouTube clients when a cookie jar is supplied.
-PKG_RELEASE:=11
+PKG_RELEASE:=12
 
 include $(INCLUDE_DIR)/package.mk
 

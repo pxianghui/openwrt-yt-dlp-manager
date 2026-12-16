@@ -1,9 +1,9 @@
 #!/usr/bin/python3
+import http.client
 import ipaddress
 import json
 import os
 import re
-import socket
 import shlex
 import shutil
 import sqlite3
@@ -451,12 +451,25 @@ def webdav_status(config=None):
         return {"ready": False, "host": "", "port": port, "base_url": "",
                 "reason": "无法读取路由器 LAN IPv4 地址"}
     base_url = "http://{}:{}/".format(host, port)
+    connection = http.client.HTTPConnection(host, port, timeout=0.6)
     try:
-        with socket.create_connection((host, port), timeout=0.4):
-            pass
-    except OSError:
+        # PROPFIND is a WebDAV method. A 207 response confirms WebDAV;
+        # an authentication challenge also counts as available so the browser
+        # can prompt the user without embedding credentials in the generated URL.
+        connection.request("PROPFIND", "/", body="", headers={"Depth": "0"})
+        response = connection.getresponse()
+        headers = {key.lower(): value for key, value in response.getheaders()}
+        allow = headers.get("allow", "").upper()
+        is_webdav = response.status == 207 or "PROPFIND" in allow or bool(headers.get("dav"))
+        needs_auth = response.status in (401, 403) and bool(headers.get("www-authenticate"))
+        if not (is_webdav or needs_auth):
+            return {"ready": False, "host": host, "port": port, "base_url": "",
+                    "reason": "该端口有 HTTP 响应，但未确认是可用的 WebDAV 服务"}
+    except (OSError, http.client.HTTPException):
         return {"ready": False, "host": host, "port": port, "base_url": "",
                 "reason": "WebDAV 服务未在该 LAN 地址和端口上响应"}
+    finally:
+        connection.close()
     return {"ready": True, "host": host, "port": port, "base_url": base_url,
             "reason": ""}
 

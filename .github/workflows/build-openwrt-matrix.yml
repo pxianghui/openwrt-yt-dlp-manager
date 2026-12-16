@@ -149,9 +149,9 @@ jobs:
             tar -xOzf "$TMP/app/control.tar.gz" ./control > "$TMP/app.control"
             tar -xOzf "$TMP/qjs/control.tar.gz" ./control > "$TMP/qjs.control"
             grep -Fx 'Architecture: all' "$TMP/app.control"
-            grep -E '^Version: 0\\.2\\.0(-r)?-?12$' "$TMP/app.control"
+            grep -E '^Version: 0[.]2[.]0(-r)?-?12$' "$TMP/app.control"
             grep -Fx "Architecture: $TARGET_ARCH" "$TMP/qjs.control"
-            grep -E '^Version: 2026\\.06\\.04(-r)?-1$' "$TMP/qjs.control"
+            grep -E '^Version: 2026[.]06[.]04(-r)?-?1$' "$TMP/qjs.control"
           else
             tar -xOf "$APP" .PKGINFO > "$TMP/app.pkginfo"
             tar -xOf "$QJS" .PKGINFO > "$TMP/qjs.pkginfo"

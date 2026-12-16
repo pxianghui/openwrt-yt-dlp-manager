@@ -5,7 +5,7 @@ LUCI_DEPENDS:=+luci-base +rpcd +python3-light +python3-sqlite3 +python3-urllib +
 LUCI_PKGARCH:=all
 PKG_NAME:=luci-app-yt-dlp-manager
 PKG_VERSION:=0.2.0
-# R11: use yt-dlp's authentication-aware YouTube clients when a cookie jar is supplied.
+# R12: add LAN WebDAV links and native IPK/APK packaging while preserving R11 behavior.
 PKG_RELEASE:=12
 
 include $(INCLUDE_DIR)/package.mk

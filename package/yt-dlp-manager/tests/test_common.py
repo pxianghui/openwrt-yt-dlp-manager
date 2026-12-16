@@ -127,18 +127,34 @@ class ValidationTests(unittest.TestCase):
 
 
     def test_webdav_status_uses_lan_ip_and_configured_port(self):
-        from unittest.mock import MagicMock
         with (
             patch("common.lan_ipv4_address", return_value="192.168.6.1"),
-            patch("common.socket.create_connection") as connect
+            patch("common.http.client.HTTPConnection") as connect
         ):
-            connect.return_value.__enter__ = MagicMock(return_value=None)
-            connect.return_value.__exit__ = MagicMock(return_value=False)
+            response = connect.return_value.getresponse.return_value
+            response.status = 207
+            response.getheaders.return_value = [("DAV", "1")]
             status = webdav_status({"webdav_port": 6086})
         self.assertTrue(status["ready"])
         self.assertEqual(status["host"], "192.168.6.1")
         self.assertEqual(status["port"], 6086)
         self.assertEqual(status["base_url"], "http://192.168.6.1:6086/")
+        connect.assert_called_once_with("192.168.6.1", 6086, timeout=0.6)
+        connect.return_value.request.assert_called_once_with(
+            "PROPFIND", "/", body="", headers={"Depth": "0"})
+        connect.return_value.close.assert_called_once()
+
+    def test_webdav_status_rejects_non_webdav_http_listener(self):
+        with (
+            patch("common.lan_ipv4_address", return_value="192.168.6.1"),
+            patch("common.http.client.HTTPConnection") as connect
+        ):
+            response = connect.return_value.getresponse.return_value
+            response.status = 200
+            response.getheaders.return_value = [("Content-Type", "text/plain")]
+            status = webdav_status({"webdav_port": 6086})
+        self.assertFalse(status["ready"])
+        self.assertIn("未确认", status["reason"])
 
     def test_webdav_file_url_quotes_filename_and_stays_inside_download_root(self):
         import tempfile

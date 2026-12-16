@@ -2,7 +2,7 @@ name: Build OpenWrt IPK and APK matrix
 
 on:
   push:
-    branches: [main]
+    branches: [main, r12-webdav-apk-multiarch]
     paths:
       - 'Makefile'
       - 'package/**'
@@ -110,13 +110,16 @@ jobs:
       - name: Install feeds and prepare packages
         working-directory: ${{ runner.temp }}/openwrt-sdk
         run: |
+          test -f "$GITHUB_WORKSPACE/Makefile"
+          test -f "$GITHUB_WORKSPACE/package/qjs-runtime/Makefile"
+          test -f "$GITHUB_WORKSPACE/package/yt-dlp-manager/files/manager.py"
           ./scripts/feeds update base packages luci
           ./scripts/feeds install -a -p base
           ./scripts/feeds install -a -p packages
           ./scripts/feeds install -a -p luci
           mkdir -p package/luci-app-yt-dlp-manager package/qjs-runtime
           rsync -a --exclude='.git' "$GITHUB_WORKSPACE/" package/luci-app-yt-dlp-manager/
-          cp "$GITHUB_WORKSPACE/package/qjs-runtime/Makefile" package/qjs-runtime/Makefile
+          install -m 0644 "$GITHUB_WORKSPACE/package/qjs-runtime/Makefile" package/qjs-runtime/Makefile
           make defconfig
 
       - name: Build architecture-independent LuCI package and target QuickJS runtime

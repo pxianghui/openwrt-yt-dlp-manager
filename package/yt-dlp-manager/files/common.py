@@ -456,7 +456,8 @@ def webdav_status(config=None):
         # PROPFIND is a WebDAV method. A 207 response confirms WebDAV;
         # an authentication challenge also counts as available so the browser
         # can prompt the user without embedding credentials in the generated URL.
-        connection.request("PROPFIND", "/", body="", headers={"Depth": "0"})
+        connection.request("PROPFIND", "/", body='<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:allprop/></D:propfind>',
+                            headers={"Depth": "0", "Content-Type": "application/xml"})
         response = connection.getresponse()
         headers = {key.lower(): value for key, value in response.getheaders()}
         allow = headers.get("allow", "").upper()

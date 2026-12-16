@@ -162,7 +162,7 @@ jobs:
             grep -Fx 'pkgver = 2026.06.04-r1' "$TMP/qjs.pkginfo"
             grep -Fx "arch = $TARGET_ARCH" "$TMP/qjs.pkginfo"
           fi
-                    echo "Verified native $PACKAGE_FORMAT packages for $TARGET_ARCH."
+          echo "Verified native $PACKAGE_FORMAT packages for $TARGET_ARCH."
 
       - name: Upload native packages
         uses: actions/upload-artifact@v4

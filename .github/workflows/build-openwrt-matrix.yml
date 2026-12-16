@@ -76,6 +76,9 @@ jobs:
             target_arch: aarch64_cortex-a53
 
     steps:
+      - name: Check out R12 source
+        uses: actions/checkout@v4
+
       - name: Install SDK host dependencies
         run: |
           for source in /etc/apt/sources.list.d/*microsoft*; do

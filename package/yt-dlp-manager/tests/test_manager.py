@@ -90,6 +90,12 @@ class ManagerApiTests(unittest.TestCase):
         schedule.assert_called_once_with()
         self.assertTrue(result["version_checking"])
 
+    def test_update_settings_rejects_invalid_webdav_ports(self):
+        for value in (0, -1, 65536, "not-a-port"):
+            with self.subTest(port=value):
+                with self.assertRaises(ValueError):
+                    manager.api_update_settings({"webdav_port": value})
+
     def test_completed_tasks_include_webdav_file_url_when_service_is_ready(self):
         created = manager.api_add({"url": "https://example.com/video"})
         task_id = created["id"]

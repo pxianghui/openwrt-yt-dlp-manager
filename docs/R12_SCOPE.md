@@ -11,7 +11,7 @@ R11 `0.2.0-r11` is the accepted device baseline. R12 work is developed on a sepa
 - Keep task progress, transferred/total bytes, live speed, and ETA.
 - Clicking the task name opens the corresponding completed media file through the configured WebDAV service when the task is complete and the file is verified.
 - For queued, running, failed, cancelled, or otherwise unavailable tasks, clicking the task name opens task logs/details instead.
-- A WebDAV URL is emitted only when the TCP endpoint is reachable and the final file is a regular file contained in the configured download directory.
+- A WebDAV URL is emitted only when a WebDAV PROPFIND response (or an authentication challenge) confirms the service is reachable and the final file is a regular file contained in the configured download directory.
 - Encode every URL path segment so spaces, Chinese characters, percent signs, and reserved URL characters remain valid.
 
 ### WebDAV

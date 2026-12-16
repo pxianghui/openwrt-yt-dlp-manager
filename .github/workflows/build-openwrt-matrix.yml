@@ -2,7 +2,7 @@ name: Build OpenWrt IPK and APK matrix
 
 on:
   push:
-    branches: [main, r12-webdav-apk-multiarch]
+    branches: [main]
     paths:
       - 'Makefile'
       - 'package/**'
@@ -149,12 +149,12 @@ jobs:
             tar -xOzf "$TMP/app/control.tar.gz" ./control > "$TMP/app.control"
             tar -xOzf "$TMP/qjs/control.tar.gz" ./control > "$TMP/qjs.control"
             grep -Fx 'Architecture: all' "$TMP/app.control"
-            grep -Fx 'Version: 0.2.0-r12' "$TMP/app.control"
+            grep -Fx 'Version: 0.2.0-12' "$TMP/app.control"
             grep -Fx "Architecture: $TARGET_ARCH" "$TMP/qjs.control"
-            grep -Fx 'Version: 2026.06.04-r1' "$TMP/qjs.control"
+            grep -Fx 'Version: 2026.06.04-1' "$TMP/qjs.control"
           else
-            tar -xOzf "$APP" .PKGINFO > "$TMP/app.pkginfo"
-            tar -xOzf "$QJS" .PKGINFO > "$TMP/qjs.pkginfo"
+            tar -xOf "$APP" .PKGINFO > "$TMP/app.pkginfo"
+            tar -xOf "$QJS" .PKGINFO > "$TMP/qjs.pkginfo"
             grep -Fx 'pkgname = luci-app-yt-dlp-manager' "$TMP/app.pkginfo"
             grep -Fx 'pkgver = 0.2.0-r12' "$TMP/app.pkginfo"
             grep -E '^arch = (noarch|all)$' "$TMP/app.pkginfo"

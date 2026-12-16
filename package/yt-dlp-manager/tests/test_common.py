@@ -141,7 +141,9 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(status["base_url"], "http://192.168.6.1:6086/")
         connect.assert_called_once_with("192.168.6.1", 6086, timeout=0.6)
         connect.return_value.request.assert_called_once_with(
-            "PROPFIND", "/", body="", headers={"Depth": "0"})
+            "PROPFIND", "/",
+            body='<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:allprop/></D:propfind>',
+            headers={"Depth": "0", "Content-Type": "application/xml"})
         connect.return_value.close.assert_called_once()
 
     def test_webdav_status_rejects_non_webdav_http_listener(self):

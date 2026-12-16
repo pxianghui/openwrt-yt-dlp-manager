@@ -1,0 +1,165 @@
+name: Build OpenWrt IPK and APK matrix
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Makefile'
+      - 'package/**'
+      - 'root/**'
+      - 'htdocs/**'
+      - '.github/workflows/build-openwrt-matrix.yml'
+  pull_request:
+    branches: [main, r10-live-progress-resources]
+    paths:
+      - 'Makefile'
+      - 'package/**'
+      - 'root/**'
+      - 'htdocs/**'
+      - '.github/workflows/build-openwrt-matrix.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.release }} · ${{ matrix.target }} · ${{ matrix.format }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: openwrt-23.05.6-ramips-mt7621
+            release: 23.05.6
+            target: ramips/mt7621
+            sdk_archive: openwrt-sdk-23.05.6-ramips-mt7621_gcc-12.3.0_musl.Linux-x86_64.tar.xz
+            sdk_sha256: 5600a58516ac0d0281800fabf558c6cf93d580e7e2d6044aa45ae102e713b7b7
+            compression: xz
+            format: ipk
+            target_arch: mipsel_24kc
+          - id: openwrt-24.10.6-ramips-mt7621
+            release: 24.10.6
+            target: ramips/mt7621
+            sdk_archive: openwrt-sdk-24.10.6-ramips-mt7621_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+            sdk_sha256: dcb9f5fa4e93006d9b65f54ddc49c5d1ac5449fbf63bc388125c03de9964c19b
+            compression: zstd
+            format: ipk
+            target_arch: mipsel_24kc
+          - id: openwrt-24.10.6-qualcommax-ipq807x
+            release: 24.10.6
+            target: qualcommax/ipq807x
+            sdk_archive: openwrt-sdk-24.10.6-qualcommax-ipq807x_gcc-13.3.0_musl.Linux-x86_64.tar.zst
+            sdk_sha256: 6761c62c41083b313639feb78ccf1ee0284a4678c87bcf7a62eeb2c787552680
+            compression: zstd
+            format: ipk
+            target_arch: aarch64_cortex-a53
+          - id: openwrt-25.12.6-ramips-mt7621
+            release: 25.12.6
+            target: ramips/mt7621
+            sdk_archive: openwrt-sdk-25.12.6-ramips-mt7621_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+            sdk_sha256: e4e3f25962ddf3ed55207fed456ecd1d6e55f3482c976b3183a640df6ef0adf0
+            compression: zstd
+            format: apk
+            target_arch: mipsel_24kc
+          - id: openwrt-25.12.6-qualcommax-ipq60xx
+            release: 25.12.6
+            target: qualcommax/ipq60xx
+            sdk_archive: openwrt-sdk-25.12.6-qualcommax-ipq60xx_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+            sdk_sha256: e33bada20e959ab95af6dbe01e79176b3716fba74da4ab73a42a8ad10e90718a
+            compression: zstd
+            format: apk
+            target_arch: aarch64_cortex-a53
+
+    steps:
+      - name: Install SDK host dependencies
+        run: |
+          for source in /etc/apt/sources.list.d/*microsoft*; do
+            [ ! -e "$source" ] || sudo rm -f "$source"
+          done
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib \
+            g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools \
+            rsync unzip zlib1g-dev file wget curl zstd
+
+      - name: Download and verify target SDK
+        env:
+          RELEASE: ${{ matrix.release }}
+          TARGET: ${{ matrix.target }}
+          SDK_ARCHIVE: ${{ matrix.sdk_archive }}
+          SDK_SHA256: ${{ matrix.sdk_sha256 }}
+          COMPRESSION: ${{ matrix.compression }}
+        run: |
+          SDK_URL="https://downloads.openwrt.org/releases/$RELEASE/targets/$TARGET/$SDK_ARCHIVE"
+          curl -fL --retry 3 "$SDK_URL" -o "$RUNNER_TEMP/openwrt-sdk.tar"
+          echo "$SDK_SHA256  $RUNNER_TEMP/openwrt-sdk.tar" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/openwrt-sdk"
+          if [ "$COMPRESSION" = xz ]; then
+            tar -xJf "$RUNNER_TEMP/openwrt-sdk.tar" -C "$RUNNER_TEMP/openwrt-sdk" --strip-components=1
+          else
+            tar --zstd -xf "$RUNNER_TEMP/openwrt-sdk.tar" -C "$RUNNER_TEMP/openwrt-sdk" --strip-components=1
+          fi
+
+      - name: Install feeds and prepare packages
+        working-directory: ${{ runner.temp }}/openwrt-sdk
+        run: |
+          ./scripts/feeds update base packages luci
+          ./scripts/feeds install -a -p base
+          ./scripts/feeds install -a -p packages
+          ./scripts/feeds install -a -p luci
+          mkdir -p package/luci-app-yt-dlp-manager package/qjs-runtime
+          rsync -a --exclude='.git' "$GITHUB_WORKSPACE/" package/luci-app-yt-dlp-manager/
+          cp "$GITHUB_WORKSPACE/package/qjs-runtime/Makefile" package/qjs-runtime/Makefile
+          make defconfig
+
+      - name: Build architecture-independent LuCI package and target QuickJS runtime
+        working-directory: ${{ runner.temp }}/openwrt-sdk
+        run: |
+          make package/luci-app-yt-dlp-manager/compile V=s
+          make package/qjs-runtime/compile V=s
+          find bin/packages -type f \( -name "luci-app-yt-dlp-manager*.${{ matrix.format }}" -o -name "qjs-runtime*.${{ matrix.format }}" \) -print
+          test -n "$(find bin/packages -type f -name "luci-app-yt-dlp-manager*.${{ matrix.format }}" -print -quit)"
+          test -n "$(find bin/packages -type f -name "qjs-runtime*.${{ matrix.format }}" -print -quit)"
+
+      - name: Verify native package metadata
+        working-directory: ${{ runner.temp }}/openwrt-sdk
+        env:
+          PACKAGE_FORMAT: ${{ matrix.format }}
+          TARGET_ARCH: ${{ matrix.target_arch }}
+        run: |
+          APP="$(find bin/packages -type f -name "luci-app-yt-dlp-manager*.$PACKAGE_FORMAT" -print -quit)"
+          QJS="$(find bin/packages -type f -name "qjs-runtime*.$PACKAGE_FORMAT" -print -quit)"
+          test -n "$APP"
+          test -n "$QJS"
+          TMP="$(mktemp -d)"
+          if [ "$PACKAGE_FORMAT" = ipk ]; then
+            mkdir -p "$TMP/app" "$TMP/qjs"
+            tar -xzf "$APP" -C "$TMP/app"
+            tar -xzf "$QJS" -C "$TMP/qjs"
+            tar -xOzf "$TMP/app/control.tar.gz" ./control > "$TMP/app.control"
+            tar -xOzf "$TMP/qjs/control.tar.gz" ./control > "$TMP/qjs.control"
+            grep -Fx 'Architecture: all' "$TMP/app.control"
+            grep -Fx 'Version: 0.2.0-r12' "$TMP/app.control"
+            grep -Fx "Architecture: $TARGET_ARCH" "$TMP/qjs.control"
+            grep -Fx 'Version: 2026.06.04-r1' "$TMP/qjs.control"
+          else
+            tar -xOzf "$APP" .PKGINFO > "$TMP/app.pkginfo"
+            tar -xOzf "$QJS" .PKGINFO > "$TMP/qjs.pkginfo"
+            grep -Fx 'pkgname = luci-app-yt-dlp-manager' "$TMP/app.pkginfo"
+            grep -Fx 'pkgver = 0.2.0-r12' "$TMP/app.pkginfo"
+            grep -E '^arch = (noarch|all)$' "$TMP/app.pkginfo"
+            grep -Fx 'pkgname = qjs-runtime' "$TMP/qjs.pkginfo"
+            grep -Fx 'pkgver = 2026.06.04-r1' "$TMP/qjs.pkginfo"
+            grep -Fx "arch = $TARGET_ARCH" "$TMP/qjs.pkginfo"
+          fi
+          echo "Verified native $PACKAGE_FORMAT packages for $TARGET_ARCH."
+
+      - name: Upload native packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: yt-dlp-manager-${{ matrix.id }}
+          path: |
+            ${{ runner.temp }}/openwrt-sdk/bin/packages/**/luci-app-yt-dlp-manager*.${{ matrix.format }}
+            ${{ runner.temp }}/openwrt-sdk/bin/packages/**/qjs-runtime*.${{ matrix.format }}
+          if-no-files-found: error
+          retention-days: 14

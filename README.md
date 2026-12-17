@@ -2,7 +2,7 @@
 
 A standalone LuCI application for managing yt-dlp downloads on OpenWrt and ImmortalWrt.
 
-> **Stable baseline:** R11 package `0.2.0-r11` is installed on the JDCloud RE-SS-01 running ImmortalWRT SNAPSHOT. The R11 source-validation workflow and OpenWrt 24.10 SDK/IPK build passed. A YouTube video downloaded through LuCI after refreshing the Netscape cookie jar, and live download speed was confirmed. R12 was the WebDAV and multi-architecture milestone. R13 added final filename tracking and main-service controls. R14 changes completed-task clicks to open the configured WebDAV download directory, while queued, running, failed, and cancelled task clicks open their logs. See [R14 acceptance scope](docs/R14_SCOPE.md) for the exact URL and device test cases.
+> **Device-tested baseline:** R11 was the earlier stable baseline. R14 was installed and tested on the router; that test exposed a WebDAV namespace mismatch: the filesystem path `/mnt/usb/yt-dlp` is published by the WebDAV server as URI `/yt-dlp/`. R15 fixes this by separating the filesystem download directory from the WebDAV URI path. The default derives the final directory name, and an explicit URI alias can be configured in LuCI. See [R15 acceptance scope](docs/R15_SCOPE.md).
 
 ## Current implementation
 
@@ -41,9 +41,11 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 
 ## Accessing completed downloads
 
-R12 can open a completed task's media file through WebDAV. In LuCI, set the WebDAV port (default `5000`); the link host is derived from the router's configured LAN IPv4 address. The WebDAV service must be configured separately, listen on the LAN address (or all interfaces), and share the same directory configured as yt-dlp's download directory. The plugin probes the LAN endpoint with WebDAV PROPFIND (or accepts an authentication challenge) and only creates a direct link for a verified completed file inside that directory. If WebDAV is unavailable, the task name opens its task details/logs instead.
+Completed task titles open the WebDAV collection for the configured download directory. The router filesystem path and the WebDAV URI path are separate namespaces. For example, the filesystem directory `/mnt/usb/yt-dlp` may be published by the WebDAV service as `/yt-dlp/`; the resulting URL is `http://192.168.6.1:6086/yt-dlp/`, not `.../mnt/usb/yt-dlp/`.
 
-This integration does not install, start, or configure the WebDAV daemon, and it does not embed credentials in URLs. Configure WebDAV authentication and firewall access in the daemon itself.
+In LuCI, configure the WebDAV port and **WebDAV 目录访问路径**. Leave the path empty to use the final component of the download directory automatically (so `/mnt/usb/yt-dlp` maps to `/yt-dlp/`), or enter the exact URI alias published by the WebDAV server, such as `/shared/media/`. Do not enter the router filesystem path in this field. The host is derived from the router's LAN IPv4 address. The manager probes the exact collection URI with PROPFIND before generating completed-task links.
+
+The manager does not install, start, or configure the WebDAV daemon, and it does not embed credentials in URLs. Configure WebDAV authentication and firewall access in the daemon itself. Completed task titles open the directory listing; queued, running, failed and cancelled task titles open their logs. The explicit **日志** button remains available for every task.
 
 ## Security principles
 
@@ -95,7 +97,7 @@ Do not install a QuickJS binary solely because the CPU architecture string looks
 
 Copy this repository into an OpenWrt build tree as a package directory, select luci-app-yt-dlp-manager in menuconfig, and build it. Install a compatible yt-dlp executable separately before creating tasks.
 
-GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The R12 matrix adds native IPK and APK builds for the listed SDK targets, with a separate QuickJS package per target. R13 package builds and device-level WebDAV/service-control behavior require CI and on-router acceptance. See [R13 implementation scope](docs/R13_SCOPE.md) for the filesystem-path mapping, final filename tracking, and service-control acceptance steps. R11 remains the installed baseline; its fresh-cookie YouTube LuCI download and live speed refresh have been confirmed. A successful CI build does not prove compatibility with every device, site, vendor snapshot or feed.
+GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The R12 matrix adds native IPK and APK builds for the listed SDK targets, with a separate QuickJS package per target. R13 package builds and device-level WebDAV/service-control behavior require CI and on-router acceptance. R15 corrects the filesystem-to-WebDAV-URI mapping; see [R15 acceptance scope](docs/R15_SCOPE.md). See [R13 implementation scope](docs/R13_SCOPE.md) for the filesystem-path mapping, final filename tracking, and service-control acceptance steps. R11 remains the installed baseline; its fresh-cookie YouTube LuCI download and live speed refresh have been confirmed. A successful CI build does not prove compatibility with every device, site, vendor snapshot or feed.
 
 ## License
 

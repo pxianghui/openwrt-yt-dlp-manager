@@ -134,14 +134,14 @@ class ValidationTests(unittest.TestCase):
             response = connect.return_value.getresponse.return_value
             response.status = 207
             response.getheaders.return_value = [("DAV", "1")]
-            status = webdav_status({"webdav_port": 6086})
+            status = webdav_status({"webdav_port": 6086, "download_dir": "/mnt/sdb1/yt-dlp"})
         self.assertTrue(status["ready"])
         self.assertEqual(status["host"], "192.168.6.1")
         self.assertEqual(status["port"], 6086)
         self.assertEqual(status["base_url"], "http://192.168.6.1:6086/")
         connect.assert_called_once_with("192.168.6.1", 6086, timeout=0.6)
         connect.return_value.request.assert_called_once_with(
-            "PROPFIND", "/",
+            "PROPFIND", "/mnt/sdb1/yt-dlp/",
             body='<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:allprop/></D:propfind>',
             headers={"Depth": "0", "Content-Type": "application/xml"})
         connect.return_value.close.assert_called_once()
@@ -154,7 +154,7 @@ class ValidationTests(unittest.TestCase):
             response = connect.return_value.getresponse.return_value
             response.status = 200
             response.getheaders.return_value = [("Content-Type", "text/plain")]
-            status = webdav_status({"webdav_port": 6086})
+            status = webdav_status({"webdav_port": 6086, "download_dir": "/mnt/sdb1/yt-dlp"})
         self.assertFalse(status["ready"])
         self.assertIn("未确认", status["reason"])
 

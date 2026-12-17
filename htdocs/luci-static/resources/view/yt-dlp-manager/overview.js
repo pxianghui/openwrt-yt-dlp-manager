@@ -11,6 +11,24 @@ var callStatus = rpc.declare({
 	expect: { '': {} }
 });
 
+var callServiceStatus = rpc.declare({
+	object: 'ytdlp',
+	method: 'service_status',
+	expect: { '': {} }
+});
+
+var callServiceStart = rpc.declare({
+	object: 'ytdlp',
+	method: 'service_start',
+	expect: { '': {} }
+});
+
+var callServiceStop = rpc.declare({
+	object: 'ytdlp',
+	method: 'service_stop',
+	expect: { '': {} }
+});
+
 var callList = rpc.declare({
 	object: 'ytdlp',
 	method: 'list',
@@ -236,6 +254,13 @@ return view.extend({
 				])
 			]),
 			E('div', { 'class': 'cbi-section' }, [
+				E('h3', {}, _('主服务控制')),
+				E('div', { 'id': 'yt-dlp-service-controls', 'style': 'margin-bottom:1em' }, [
+					E('span', { 'id': 'yt-dlp-service-state', 'style': 'margin-right:1em' }, _('正在检测服务状态…')),
+					E('button', { 'id': 'yt-dlp-service-start', 'class': 'cbi-button cbi-button-action' }, _('启动服务')),
+					' ',
+					E('button', { 'id': 'yt-dlp-service-stop', 'class': 'cbi-button cbi-button-negative' }, _('停止服务'))
+				]),
 				E('h3', {}, _('服务设置')),
 				E('form', { 'id': 'yt-dlp-settings-form' }, [
 					E('div', { 'class': 'cbi-value' }, [
@@ -258,7 +283,7 @@ return view.extend({
 								'style': 'width:12em',
 								'value': String((settingsData.settings || {}).webdav_port || 5000)
 							}),
-							E('div', { 'class': 'cbi-value-description' }, _('访问地址自动使用路由器 LAN IPv4；WebDAV 服务需单独运行，并将共享根目录设置为上方的下载目录。'))
+							E('div', { 'class': 'cbi-value-description' }, _('URL 路径按服务器文件系统绝对路径生成（例如 /mnt/sdb1/yt-dlp/文件名）；请确认 WebDAV 服务允许该路径访问。'))
 						])
 					]),
 					E('div', { 'class': 'cbi-value' }, [
@@ -607,6 +632,47 @@ return view.extend({
 			});
 		});
 
+		var serviceStateNode = root.querySelector('#yt-dlp-service-state');
+		var serviceStartButton = root.querySelector('#yt-dlp-service-start');
+		var serviceStopButton = root.querySelector('#yt-dlp-service-stop');
+
+		function refreshServiceStatus() {
+			return callServiceStatus().then(function(result) {
+				var running = !!(result && result.running);
+				serviceStateNode.textContent = running ? _('主服务：运行中') : _('主服务：已停止');
+				serviceStartButton.disabled = running;
+				serviceStopButton.disabled = !running;
+			}).catch(function(err) {
+				serviceStateNode.textContent = _('主服务状态读取失败：') + (err.message || err);
+			});
+		}
+
+		function controlService(action) {
+			var button = action === 'start' ? serviceStartButton : serviceStopButton;
+			button.disabled = true;
+			var call = action === 'start' ? callServiceStart : callServiceStop;
+			call().then(function(result) {
+				if (result.error) {
+					setMessage(result.error, true);
+					return;
+				}
+				setMessage(action === 'start' ? _('主服务启动命令已执行') : _('主服务停止命令已执行'), false);
+				return refreshServiceStatus();
+			}).catch(function(err) {
+				setMessage(err.message || String(err), true);
+			}).finally(function() {
+				refreshServiceStatus();
+			});
+		}
+
+		serviceStartButton.addEventListener('click', function() {
+			controlService('start');
+		});
+		serviceStopButton.addEventListener('click', function() {
+			controlService('stop');
+		});
+		refreshServiceStatus();
+
 		var settingsForm = root.querySelector('#yt-dlp-settings-form');
 		var concurrency = settingsForm.elements.max_concurrent;
 		concurrency.value = String((settingsData.settings || {}).max_concurrent || 1);
@@ -679,7 +745,7 @@ return view.extend({
 			return viewIsActive() ? refreshTasks() : undefined;
 		};
 		statusPollFn = function() {
-			return viewIsActive() ? refreshStatus() : undefined;
+			return viewIsActive() ? Promise.all([refreshStatus(), refreshServiceStatus()]) : undefined;
 		};
 		filesPollFn = function() {
 			return viewIsActive() ? refreshFiles() : undefined;

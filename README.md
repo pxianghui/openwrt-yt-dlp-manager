@@ -36,7 +36,7 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 - Complete full-file duration, playback, seeking and A/V sync checks on the previous 270.58 MiB sample.
 - Test at least one non-YouTube site through the LuCI page. The worker passes the same generic Netscape cookie jar to yt-dlp for all sites; the file can contain cookies for multiple domains, but each site's own valid cookies must be present. A YouTube-only export does not authenticate other sites. Site-specific extractor/network failures must be distinguished from plugin failures.
 - Follow the detailed procedure in [R11 device acceptance checklist](docs/R10_DEVICE_ACCEPTANCE.md).
-- R12 adds task-name direct links for completed files through an existing WebDAV service. The service must share the configured download directory and listen on the router's LAN address; the plugin only detects the endpoint and creates links, it does not install or manage the WebDAV daemon.
+- R14 makes completed task titles open the WebDAV download-directory collection, while non-completed task titles open their logs. R15 separates the router filesystem path from the WebDAV URI alias (for example, `/mnt/usb/yt-dlp` -> `/yt-dlp/`) and lets the administrator configure that alias.
 - Keep FFmpeg/ffprobe as separate optional packages. They are built and installed independently of the LuCI application; R12 must not bundle them or change their separate build workflow.
 
 ## Accessing completed downloads

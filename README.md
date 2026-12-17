@@ -2,7 +2,7 @@
 
 A standalone LuCI application for managing yt-dlp downloads on OpenWrt and ImmortalWrt.
 
-> **Stable baseline:** R11 package `0.2.0-r11` is installed on the JDCloud RE-SS-01 running ImmortalWRT SNAPSHOT. The R11 source-validation workflow and OpenWrt 24.10 SDK/IPK build passed. A YouTube video downloaded through LuCI after refreshing the Netscape cookie jar, and live download speed was confirmed. R12 is being developed separately from R11; do not replace the installed R11 package until R12 builds and device acceptance tests pass.
+> **Stable baseline:** R11 package `0.2.0-r11` is installed on the JDCloud RE-SS-01 running ImmortalWRT SNAPSHOT. The R11 source-validation workflow and OpenWrt 24.10 SDK/IPK build passed. A YouTube video downloaded through LuCI after refreshing the Netscape cookie jar, and live download speed was confirmed. R12 was the WebDAV and multi-architecture milestone. R13 fixes absolute-path WebDAV mapping, records yt-dlp's final post-processed filename, and adds LuCI controls for starting/stopping the manager service. R13 remains under device acceptance.
 
 ## Current implementation
 
@@ -80,7 +80,7 @@ The worker validates the file type, Netscape header, 4 MiB maximum size, restric
 
 ## Install packages
 
-R11 remains the installed baseline. The R12 build matrix is configured to produce native packages from each matching SDK:
+R11 remains the installed baseline. The R12/R13 build matrix is configured to produce native packages from each matching SDK:
 
 - OpenWrt 23.05.6 and 24.10.6: IPK.
 - OpenWrt 25.12.6: APK.
@@ -95,7 +95,7 @@ Do not install a QuickJS binary solely because the CPU architecture string looks
 
 Copy this repository into an OpenWrt build tree as a package directory, select luci-app-yt-dlp-manager in menuconfig, and build it. Install a compatible yt-dlp executable separately before creating tasks.
 
-GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The R12 matrix adds native IPK and APK builds for the listed SDK targets, with a separate QuickJS package per target. These R12 jobs and the device-level WebDAV behavior still require CI and on-router acceptance. R11 remains the installed baseline; its fresh-cookie YouTube LuCI download and live speed refresh have been confirmed. A successful CI build does not prove compatibility with every device, site, vendor snapshot or feed.
+GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The R12 matrix adds native IPK and APK builds for the listed SDK targets, with a separate QuickJS package per target. R13 package builds and device-level WebDAV/service-control behavior require CI and on-router acceptance. R11 remains the installed baseline; its fresh-cookie YouTube LuCI download and live speed refresh have been confirmed. A successful CI build does not prove compatibility with every device, site, vendor snapshot or feed.
 
 ## License
 

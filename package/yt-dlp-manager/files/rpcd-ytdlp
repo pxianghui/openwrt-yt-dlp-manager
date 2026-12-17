@@ -9,6 +9,24 @@ SOCKET_PATH = "/var/run/yt-dlp-manager.sock"
 
 # rpcd infers ubus argument types from JSON example values:
 # strings become STRING, integers become INT32, and booleans become INT8.
+def manager_running():
+    """Check the actual manager process; a stale Unix socket is not proof of life."""
+    try:
+        for name in os.listdir("/proc"):
+            if not name.isdigit():
+                continue
+            try:
+                with open("/proc/" + name + "/cmdline", "rb") as handle:
+                    command = handle.read(4096)
+                if b"/usr/lib/yt-dlp-manager/manager.py\x00serve" in command:
+                    return True
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return False
+
+
 SIGNATURES = {
     "status": {},
     "service_status": {},
@@ -54,7 +72,7 @@ def main():
         params = json.load(sys.stdin)
         method = sys.argv[2]
         if method == "service_status":
-            running = os.path.exists(SOCKET_PATH)
+            running = manager_running()
             sys.stdout.write(json.dumps({"running": running}) + "\n")
             return 0
         if method in ("service_start", "service_stop"):
@@ -66,7 +84,7 @@ def main():
             )
             if result.returncode != 0:
                 raise RuntimeError((result.stderr or result.stdout or "服务操作失败").strip()[:300])
-            sys.stdout.write(json.dumps({"ok": True, "running": os.path.exists(SOCKET_PATH)}) + "\n")
+            sys.stdout.write(json.dumps({"ok": True, "running": manager_running()}) + "\n")
             return 0
         request = json.dumps({"method": method, "params": params}).encode("utf-8") + b"\n"
         client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)

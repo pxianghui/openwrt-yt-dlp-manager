@@ -5,8 +5,8 @@ LUCI_DEPENDS:=+luci-base +rpcd +python3-light +python3-sqlite3 +python3-urllib +
 LUCI_PKGARCH:=all
 PKG_NAME:=luci-app-yt-dlp-manager
 PKG_VERSION:=0.2.0
-# R12: add LAN WebDAV links and native IPK/APK packaging while preserving R11 behavior.
-PKG_RELEASE:=13
+# R14: completed task clicks open the configured WebDAV download directory.
+PKG_RELEASE:=14
 
 include $(INCLUDE_DIR)/package.mk
 

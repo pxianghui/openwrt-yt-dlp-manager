@@ -95,7 +95,7 @@ Do not install a QuickJS binary solely because the CPU architecture string looks
 
 Copy this repository into an OpenWrt build tree as a package directory, select luci-app-yt-dlp-manager in menuconfig, and build it. Install a compatible yt-dlp executable separately before creating tasks.
 
-GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The R12 matrix adds native IPK and APK builds for the listed SDK targets, with a separate QuickJS package per target. R13 package builds and device-level WebDAV/service-control behavior require CI and on-router acceptance. R11 remains the installed baseline; its fresh-cookie YouTube LuCI download and live speed refresh have been confirmed. A successful CI build does not prove compatibility with every device, site, vendor snapshot or feed.
+GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The R12 matrix adds native IPK and APK builds for the listed SDK targets, with a separate QuickJS package per target. R13 package builds and device-level WebDAV/service-control behavior require CI and on-router acceptance. See [R13 implementation scope](docs/R13_SCOPE.md) for the filesystem-path mapping, final filename tracking, and service-control acceptance steps. R11 remains the installed baseline; its fresh-cookie YouTube LuCI download and live speed refresh have been confirmed. A successful CI build does not prove compatibility with every device, site, vendor snapshot or feed.
 
 ## License
 

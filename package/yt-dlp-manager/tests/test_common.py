@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from common import (validate_url, validate_download_dir, validate_proxy, storage_status, list_files,
                     validate_task, executable_version, get_config, EXECUTABLE_VERSION_TIMEOUT,
-                    webdav_status, webdav_file_url)
+                    webdav_status, webdav_file_url, webdav_directory_url)
 
 
 class ValidationTests(unittest.TestCase):
@@ -174,6 +174,31 @@ class ValidationTests(unittest.TestCase):
                              "tmp/" + os.path.basename(root) + "/" +
                              "%E6%B5%8B%E8%AF%95%20%E8%A7%86%E9%A2%91%20%231.mp4")
             self.assertEqual(outside, "")
+
+    def test_webdav_directory_url_uses_encoded_absolute_download_path(self):
+        config = {"download_dir": "/mnt/sdb1/yt-dlp"}
+        status = {"ready": True, "base_url": "http://192.168.6.1:6086/"}
+        with (
+            patch("common.validate_download_dir", return_value="/mnt/sdb1/yt-dlp"),
+            patch("common.os.path.isdir", return_value=True),
+            patch("common.os.path.islink", return_value=False),
+            patch("common.os.path.realpath", return_value="/mnt/sdb1/yt-dlp"),
+            patch("common.has_storage_mount", return_value=True)
+        ):
+            url = webdav_directory_url(config=config, status=status)
+        self.assertEqual(url, "http://192.168.6.1:6086/mnt/sdb1/yt-dlp/")
+
+    def test_webdav_directory_url_is_empty_when_mount_is_not_ready(self):
+        config = {"download_dir": "/mnt/sdb1/yt-dlp"}
+        status = {"ready": True, "base_url": "http://192.168.6.1:6086/"}
+        with (
+            patch("common.validate_download_dir", return_value="/mnt/sdb1/yt-dlp"),
+            patch("common.os.path.isdir", return_value=True),
+            patch("common.os.path.islink", return_value=False),
+            patch("common.os.path.realpath", return_value="/mnt/sdb1/yt-dlp"),
+            patch("common.has_storage_mount", return_value=False)
+        ):
+            self.assertEqual(webdav_directory_url(config=config, status=status), "")
 
     def test_webdav_file_url_is_empty_when_service_is_unavailable(self):
         with patch("common.webdav_status", return_value={"ready": False}):

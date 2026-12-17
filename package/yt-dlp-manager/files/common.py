@@ -104,6 +104,7 @@ def get_config():
         "fragment_concurrency": 3,
         "proxy": "",
         "webdav_port": 5000,
+        "webdav_path": "",
         "max_history": 100
     }
     test_config = os.environ.get("YTDLPM_TEST_CONFIG")
@@ -431,6 +432,45 @@ def lan_ipv4_address():
     return ""
 
 
+def validate_webdav_path(value):
+    """Validate an optional WebDAV URI collection path, not a filesystem path."""
+    if value in (None, ""):
+        return ""
+    if not isinstance(value, str) or len(value) > 512:
+        raise ValueError("WebDAV 路径长度无效")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise ValueError("WebDAV 路径包含控制字符")
+    if not value.startswith("/") or value.startswith("//") or "?" in value or "#" in value or "\\" in value:
+        raise ValueError("WebDAV 路径必须是以 / 开头的站点内绝对路径，不能包含查询参数或片段")
+    parts = [part for part in value.split("/") if part]
+    if not parts or any(part in (".", "..") for part in parts):
+        raise ValueError("WebDAV 路径不能指向站点根目录或包含目录跳转")
+    return "/" + "/".join(parts)
+
+
+def webdav_uri_path(config=None):
+    """Return the WebDAV URI path mapped to the configured filesystem directory.
+
+    An explicit webdav_path takes precedence. When it is empty, use the
+    download directory's final component as a sensible default; WebDAV servers
+    commonly expose a shared directory by that name rather than its router
+    filesystem mount path.
+    """
+    config = config if config is not None else get_config()
+    download_dir = validate_download_dir(config.get("download_dir", DEFAULT_DOWNLOAD_DIR))
+    configured = validate_webdav_path(config.get("webdav_path", ""))
+    if configured:
+        path = configured
+    else:
+        name = os.path.basename(download_dir.rstrip("/"))
+        if not name:
+            raise ValueError("无法从下载目录推导 WebDAV 路径")
+        path = "/" + name
+    return "/" + "/".join(
+        urllib.parse.quote(part, safe="") for part in path.split("/") if part
+    ) + "/"
+
+
 def webdav_status(config=None):
     """Check whether the configured WebDAV TCP endpoint is reachable on the LAN IP.
 
@@ -451,16 +491,12 @@ def webdav_status(config=None):
         return {"ready": False, "host": "", "port": port, "base_url": "",
                 "reason": "无法读取路由器 LAN IPv4 地址"}
     try:
-        download_dir = validate_download_dir(config.get("download_dir", DEFAULT_DOWNLOAD_DIR))
+        uri_path = webdav_uri_path(config)
     except (TypeError, ValueError):
         return {"ready": False, "host": host, "port": port, "base_url": "",
-                "reason": "下载目录路径无效"}
-    # Probe the exact WebDAV collection that the completed-task link will open,
-    # not merely the server root. This catches a valid WebDAV listener with a
-    # mismatched filesystem-to-URI mapping.
-    uri_path = "/" + "/".join(
-        urllib.parse.quote(part, safe="") for part in download_dir.split("/") if part
-    ) + "/"
+                "reason": "WebDAV 目录映射路径无效"}
+    # Probe the exact WebDAV collection URI, independently of the router's
+    # filesystem mount path (for example /mnt/usb/yt-dlp -> /yt-dlp/).
     base_url = "http://{}:{}/".format(host, port)
     connection = http.client.HTTPConnection(host, port, timeout=0.6)
     try:
@@ -470,8 +506,10 @@ def webdav_status(config=None):
                             headers={"Depth": "0", "Content-Type": "application/xml"})
         response = connection.getresponse()
         headers = {key.lower(): value for key, value in response.getheaders()}
-        allow = headers.get("allow", "").upper()
-        is_webdav = response.status == 207 or "PROPFIND" in allow or bool(headers.get("dav"))
+        # Only a Multi-Status response confirms the requested collection.
+        # A generic DAV/Allow header on a 404 or 405 response merely proves
+        # that the server supports WebDAV somewhere, not at this URI.
+        is_webdav = response.status == 207
         needs_auth = response.status in (401, 403) and bool(headers.get("www-authenticate"))
         if not (is_webdav or needs_auth):
             return {"ready": False, "host": host, "port": port, "base_url": "",
@@ -488,8 +526,9 @@ def webdav_status(config=None):
 def webdav_directory_url(config=None, status=None):
     """Build the WebDAV collection URL for the configured download directory.
 
-    The WebDAV service used by this project exposes the router filesystem
-    namespace, so /mnt/sdb1/yt-dlp maps to /mnt/sdb1/yt-dlp/ in the URL.
+    The WebDAV URI namespace is configured independently from the router
+    filesystem path. By default, the final download-directory component is
+    used; set webdav_path when the server publishes a different alias.
     This URL is independent of any individual task's filename.
     """
     config = config if config is not None else get_config()
@@ -501,10 +540,8 @@ def webdav_directory_url(config=None, status=None):
         if (not os.path.isdir(root) or os.path.islink(root) or
                 os.path.realpath(root) != root or not has_storage_mount(root)):
             return ""
-        encoded = "/".join(
-            urllib.parse.quote(part, safe="") for part in root.split("/") if part
-        )
-        return status["base_url"].rstrip("/") + "/" + encoded + "/"
+        uri_path = webdav_uri_path(config)
+        return status["base_url"].rstrip("/") + uri_path
     except (OSError, TypeError, ValueError, KeyError):
         return ""
 

@@ -101,7 +101,7 @@ class ManagerApiTests(unittest.TestCase):
         task_id = created["id"]
         manager.update_task(task_id, status="completed", filename="")
         dav = {"ready": True, "base_url": "http://192.168.6.1:6086/"}
-        expected = "http://192.168.6.1:6086/mnt/sdb1/yt-dlp/"
+        expected = "http://192.168.6.1:6086/yt-dlp/"
         with (
             patch("manager.webdav_status", return_value=dav),
             patch("manager.webdav_directory_url", return_value=expected) as make_url

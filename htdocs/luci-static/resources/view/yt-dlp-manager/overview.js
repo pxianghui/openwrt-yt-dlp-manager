@@ -87,7 +87,7 @@ var callLogs = rpc.declare({
 var callUpdateSettings = rpc.declare({
 	object: 'ytdlp',
 	method: 'update_settings',
-	params: [ 'download_dir', 'max_concurrent', 'fragment_concurrency', 'webdav_port', 'proxy' ],
+	params: [ 'download_dir', 'max_concurrent', 'fragment_concurrency', 'webdav_port', 'webdav_path', 'proxy' ],
 	expect: { '': {} }
 });
 
@@ -283,7 +283,19 @@ return view.extend({
 								'style': 'width:12em',
 								'value': String((settingsData.settings || {}).webdav_port || 5000)
 							}),
-							E('div', { 'class': 'cbi-value-description' }, _('URL 路径按服务器文件系统绝对路径生成（例如 /mnt/sdb1/yt-dlp/文件名）；请确认 WebDAV 服务允许该路径访问。'))
+							E('div', { 'class': 'cbi-value-description' }, _('此端口用于 WebDAV 服务；URI 路径与路由器文件系统路径分开设置。'))
+						])
+					]),
+					E('div', { 'class': 'cbi-value' }, [
+						E('label', { 'class': 'cbi-value-title', 'for': 'yt-dlp-webdav-path' }, _('WebDAV 目录访问路径')),
+						E('div', { 'class': 'cbi-value-field' }, [
+							E('input', {
+								'type': 'text', 'id': 'yt-dlp-webdav-path', 'name': 'webdav_path',
+								'class': 'cbi-input-text', 'style': 'width:100%',
+								'placeholder': '/yt-dlp/',
+								'value': (settingsData.settings || {}).webdav_path || ''
+							}),
+							E('div', { 'class': 'cbi-value-description' }, _('填写 WebDAV 实际公开的目录 URI，例如 /yt-dlp/。留空时自动使用下载目录的最后一级名称；这不是 /mnt/... 形式的磁盘路径。'))
 						])
 					]),
 					E('div', { 'class': 'cbi-value' }, [
@@ -686,6 +698,7 @@ return view.extend({
 		concurrency.value = String((settingsData.settings || {}).max_concurrent || 1);
 		settingsForm.elements.fragment_concurrency.value = String((settingsData.settings || {}).fragment_concurrency || 3);
 		settingsForm.elements.webdav_port.value = String((settingsData.settings || {}).webdav_port || 5000);
+		settingsForm.elements.webdav_path.value = (settingsData.settings || {}).webdav_path || '';
 		settingsForm.addEventListener('submit', function(ev) {
 			ev.preventDefault();
 			var fields = settingsForm.elements;
@@ -696,6 +709,7 @@ return view.extend({
 				Number(fields.max_concurrent.value),
 				Number(fields.fragment_concurrency.value),
 				Number(fields.webdav_port.value),
+				fields.webdav_path.value.trim(),
 				fields.proxy.value.trim()
 			).then(function(result) {
 				if (result.error) {
@@ -707,6 +721,7 @@ return view.extend({
 				fields.max_concurrent.value = String(saved.max_concurrent || 1);
 				fields.fragment_concurrency.value = String(saved.fragment_concurrency || 3);
 				fields.webdav_port.value = String(saved.webdav_port || 5000);
+				fields.webdav_path.value = saved.webdav_path || '';
 				fields.proxy.value = saved.proxy || '';
 				setMessage(_('设置已保存并已从后台重新读取'), false);
 				refresh();

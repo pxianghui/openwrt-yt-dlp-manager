@@ -5,8 +5,8 @@ LUCI_DEPENDS:=+luci-base +rpcd +python3-light +python3-sqlite3 +python3-urllib +
 LUCI_PKGARCH:=all
 PKG_NAME:=luci-app-yt-dlp-manager
 PKG_VERSION:=0.2.0
-# R14: completed task clicks open the configured WebDAV download directory.
-PKG_RELEASE:=14
+# R15: separate the WebDAV URI alias from the filesystem download path.
+PKG_RELEASE:=15
 
 include $(INCLUDE_DIR)/package.mk
 

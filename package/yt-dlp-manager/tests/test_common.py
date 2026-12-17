@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from common import (validate_url, validate_download_dir, validate_proxy, storage_status, list_files,
                     validate_task, executable_version, get_config, EXECUTABLE_VERSION_TIMEOUT,
-                    webdav_status, webdav_directory_url)
+                    webdav_status, webdav_directory_url, validate_webdav_path, webdav_uri_path)
 
 
 class ValidationTests(unittest.TestCase):
@@ -141,10 +141,26 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(status["base_url"], "http://192.168.6.1:6086/")
         connect.assert_called_once_with("192.168.6.1", 6086, timeout=0.6)
         connect.return_value.request.assert_called_once_with(
-            "PROPFIND", "/mnt/sdb1/yt-dlp/",
+            "PROPFIND", "/yt-dlp/",
             body='<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:allprop/></D:propfind>',
             headers={"Depth": "0", "Content-Type": "application/xml"})
         connect.return_value.close.assert_called_once()
+
+    def test_webdav_status_probes_explicit_webdav_alias(self):
+        with (
+            patch("common.lan_ipv4_address", return_value="192.168.6.1"),
+            patch("common.http.client.HTTPConnection") as connect
+        ):
+            response = connect.return_value.getresponse.return_value
+            response.status = 207
+            response.getheaders.return_value = [("DAV", "1")]
+            status = webdav_status({
+                "webdav_port": 6086,
+                "download_dir": "/mnt/usb/yt-dlp",
+                "webdav_path": "/shared/media"
+            })
+        self.assertTrue(status["ready"])
+        self.assertEqual(connect.return_value.request.call_args.args[1], "/shared/media/")
 
     def test_webdav_status_rejects_non_webdav_http_listener(self):
         with (
@@ -152,13 +168,13 @@ class ValidationTests(unittest.TestCase):
             patch("common.http.client.HTTPConnection") as connect
         ):
             response = connect.return_value.getresponse.return_value
-            response.status = 200
-            response.getheaders.return_value = [("Content-Type", "text/plain")]
+            response.status = 404
+            response.getheaders.return_value = [("DAV", "1"), ("Allow", "OPTIONS, PROPFIND")]
             status = webdav_status({"webdav_port": 6086, "download_dir": "/mnt/sdb1/yt-dlp"})
         self.assertFalse(status["ready"])
         self.assertIn("未确认", status["reason"])
 
-    def test_webdav_directory_url_uses_encoded_absolute_download_path(self):
+    def test_webdav_directory_url_uses_webdav_uri_not_filesystem_path(self):
         config = {"download_dir": "/mnt/sdb1/yt-dlp"}
         status = {"ready": True, "base_url": "http://192.168.6.1:6086/"}
         with (
@@ -169,7 +185,25 @@ class ValidationTests(unittest.TestCase):
             patch("common.has_storage_mount", return_value=True)
         ):
             url = webdav_directory_url(config=config, status=status)
-        self.assertEqual(url, "http://192.168.6.1:6086/mnt/sdb1/yt-dlp/")
+        self.assertEqual(url, "http://192.168.6.1:6086/yt-dlp/")
+
+    def test_webdav_uri_path_defaults_to_download_directory_basename(self):
+        config = {"download_dir": "/mnt/usb/yt-dlp"}
+        self.assertEqual(webdav_uri_path(config), "/yt-dlp/")
+
+    def test_webdav_uri_path_supports_explicit_server_alias(self):
+        config = {"download_dir": "/mnt/usb/yt-dlp", "webdav_path": "/shared/media"}
+        self.assertEqual(webdav_uri_path(config), "/shared/media/")
+
+    def test_webdav_uri_path_percent_encodes_unicode_segments(self):
+        config = {"download_dir": "/mnt/usb/视频 下载"}
+        self.assertEqual(webdav_uri_path(config), "/%E8%A7%86%E9%A2%91%20%E4%B8%8B%E8%BD%BD/")
+
+    def test_webdav_path_rejects_root_traversal_and_query_parts(self):
+        for value in ("/", "//host/share", "/../etc", "/media/../etc", "/share?x=1", "/share#fragment", r"/share\\folder"):
+            with self.subTest(path=value):
+                with self.assertRaises(ValueError):
+                    validate_webdav_path(value)
 
     def test_webdav_directory_url_is_empty_when_mount_is_not_ready(self):
         config = {"download_dir": "/mnt/sdb1/yt-dlp"}

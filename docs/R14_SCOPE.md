@@ -23,6 +23,7 @@ The path is derived from the configured download directory, not from a task's fi
 ## Implementation
 
 - `common.webdav_directory_url()` validates the configured path, rejects symlinks/non-directories, confirms the storage mount, and constructs the directory URL.
+- `common.webdav_status()` now sends PROPFIND to that exact directory URI rather than probing only `/`. A working WebDAV root with an invalid/mismapped download-directory URI is therefore reported as unavailable instead of generating a misleading link.
 - `manager.api_list()` supplies `download_dir_url` only for completed tasks. It does not inspect each task's filename.
 - LuCI routes completed titles to `download_dir_url`; all non-completed statuses open logs.
 - The old per-file `webdav_file_url()` helper and its tests are removed to avoid reintroducing file-dependent click behavior.

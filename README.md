@@ -2,7 +2,7 @@
 
 A standalone LuCI application for managing yt-dlp downloads on OpenWrt and ImmortalWrt.
 
-> **Stable baseline:** R11 package `0.2.0-r11` is installed on the JDCloud RE-SS-01 running ImmortalWRT SNAPSHOT. The R11 source-validation workflow and OpenWrt 24.10 SDK/IPK build passed. A YouTube video downloaded through LuCI after refreshing the Netscape cookie jar, and live download speed was confirmed. R12 was the WebDAV and multi-architecture milestone. R13 added final filename tracking and main-service controls. R14 changes completed-task clicks to open the configured WebDAV download directory, while queued, running, failed, and cancelled task clicks open their logs.
+> **Stable baseline:** R11 package `0.2.0-r11` is installed on the JDCloud RE-SS-01 running ImmortalWRT SNAPSHOT. The R11 source-validation workflow and OpenWrt 24.10 SDK/IPK build passed. A YouTube video downloaded through LuCI after refreshing the Netscape cookie jar, and live download speed was confirmed. R12 was the WebDAV and multi-architecture milestone. R13 added final filename tracking and main-service controls. R14 changes completed-task clicks to open the configured WebDAV download directory, while queued, running, failed, and cancelled task clicks open their logs. See [R14 acceptance scope](docs/R14_SCOPE.md) for the exact URL and device test cases.
 
 ## Current implementation
 

@@ -54,6 +54,7 @@ SIGNATURES = {
         "max_concurrent": 32,
         "fragment_concurrency": 32,
         "webdav_port": 32,
+        "webdav_path": "",
         "proxy": ""
     }
 }

@@ -142,16 +142,17 @@ def api_list(params):
         rows = db.execute("SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
 
     config = get_config()
-    dav = webdav_status(config)
+    has_completed = any(row["status"] == "completed" for row in rows)
+    # Avoid a network PROPFIND on the two-second task-list poll when there
+    # are no completed tasks. Compute the shared collection URL only once.
+    dav = webdav_status(config) if has_completed else {"ready": False, "base_url": ""}
+    download_dir_url = webdav_directory_url(config=config, status=dav) if has_completed else ""
     tasks = []
     for row in rows:
         task = task_summary(row)
         # Completed task clicks always open the shared download directory.
         # Do not gate this on the task's final filename or per-file URL.
-        task["download_dir_url"] = (
-            webdav_directory_url(config=config, status=dav)
-            if row["status"] == "completed" else ""
-        )
+        task["download_dir_url"] = download_dir_url if row["status"] == "completed" else ""
         tasks.append(task)
 
     return {"tasks": tasks}

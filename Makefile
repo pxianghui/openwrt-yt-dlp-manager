@@ -6,7 +6,7 @@ LUCI_PKGARCH:=all
 PKG_NAME:=luci-app-yt-dlp-manager
 PKG_VERSION:=0.2.0
 # R12: add LAN WebDAV links and native IPK/APK packaging while preserving R11 behavior.
-PKG_RELEASE:=12
+PKG_RELEASE:=13
 
 include $(INCLUDE_DIR)/package.mk
 

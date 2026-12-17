@@ -491,19 +491,27 @@ return view.extend({
 				}, _('日志')));
 				rows.push(E('tr', {}, [
 					E('td', {}, [
-						E('div', {}, task.status === 'completed' && task.webdav_url ?
-							E('a', {
-								'href': task.webdav_url,
-								'target': '_blank',
-								'rel': 'noopener noreferrer'
-							}, info) :
-							E('a', {
-								'href': '#',
+						E('div', {}, (function() {
+							var completed = task.status === 'completed';
+							var link = {
+								'href': completed ? (task.download_dir_url || '#') : '#',
+								'target': completed && task.download_dir_url ? '_blank' : '_self',
 								'click': function(ev) {
+									if (completed) {
+										if (!task.download_dir_url) {
+											ev.preventDefault();
+											setMessage(_('下载任务已完成，但 WebDAV 下载目录当前不可用。请检查 WebDAV 服务、端口和下载目录挂载。'), true);
+										}
+										return;
+									}
 									ev.preventDefault();
 									openTaskLogs(task);
 								}
-							}, info)),
+							};
+							if (completed && task.download_dir_url)
+								link.rel = 'noopener noreferrer';
+							return E('a', link, info);
+						})()),
 						E('small', { 'style': 'word-break:break-all;opacity:.7' }, task.url || ''),
 						task.error ? E('div', { 'class': 'error' }, task.error) : ''
 					]),

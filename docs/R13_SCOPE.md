@@ -1,4 +1,4 @@
-# R13 implementation scope
+# R13 implementation scope (superseded for task-click behavior by R14)
 
 R13 is developed on top of the R12 WebDAV and multi-architecture branch. It does not replace the R11 stable baseline or the R12 test branch.
 
@@ -15,7 +15,7 @@ R13 is developed on top of the R12 WebDAV and multi-architecture branch. It does
 - yt-dlp progress events can report a temporary pre-merge filename or no final filename.
 - The worker now requests yt-dlp's `after_move:filepath` output and records the actual post-processed path after the file exists.
 - The normal progress hook remains in place for live progress, speed, ETA, and interim filename updates.
-- WebDAV link generation still performs its own path-containment, symlink, and regular-file checks.
+- R14 no longer uses a per-file WebDAV URL for task-title clicks; directory URL generation validates the configured mount and directory.
 
 ## Main service controls
 

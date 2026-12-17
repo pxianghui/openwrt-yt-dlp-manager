@@ -146,6 +146,22 @@ class ValidationTests(unittest.TestCase):
             headers={"Depth": "0", "Content-Type": "application/xml"})
         connect.return_value.close.assert_called_once()
 
+    def test_webdav_status_probes_explicit_webdav_alias(self):
+        with (
+            patch("common.lan_ipv4_address", return_value="192.168.6.1"),
+            patch("common.http.client.HTTPConnection") as connect
+        ):
+            response = connect.return_value.getresponse.return_value
+            response.status = 207
+            response.getheaders.return_value = [("DAV", "1")]
+            status = webdav_status({
+                "webdav_port": 6086,
+                "download_dir": "/mnt/usb/yt-dlp",
+                "webdav_path": "/shared/media"
+            })
+        self.assertTrue(status["ready"])
+        self.assertEqual(connect.return_value.request.call_args.args[1], "/shared/media/")
+
     def test_webdav_status_rejects_non_webdav_http_listener(self):
         with (
             patch("common.lan_ipv4_address", return_value="192.168.6.1"),

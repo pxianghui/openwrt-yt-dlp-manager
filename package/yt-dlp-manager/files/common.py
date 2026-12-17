@@ -450,13 +450,23 @@ def webdav_status(config=None):
     if not host:
         return {"ready": False, "host": "", "port": port, "base_url": "",
                 "reason": "无法读取路由器 LAN IPv4 地址"}
+    try:
+        download_dir = validate_download_dir(config.get("download_dir", DEFAULT_DOWNLOAD_DIR))
+    except (TypeError, ValueError):
+        return {"ready": False, "host": host, "port": port, "base_url": "",
+                "reason": "下载目录路径无效"}
+    # Probe the exact WebDAV collection that the completed-task link will open,
+    # not merely the server root. This catches a valid WebDAV listener with a
+    # mismatched filesystem-to-URI mapping.
+    uri_path = "/" + "/".join(
+        urllib.parse.quote(part, safe="") for part in download_dir.split("/") if part
+    ) + "/"
     base_url = "http://{}:{}/".format(host, port)
     connection = http.client.HTTPConnection(host, port, timeout=0.6)
     try:
-        # PROPFIND is a WebDAV method. A 207 response confirms WebDAV;
-        # an authentication challenge also counts as available so the browser
-        # can prompt the user without embedding credentials in the generated URL.
-        connection.request("PROPFIND", "/", body='<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:allprop/></D:propfind>',
+        # A 207 response confirms the target collection. An authentication
+        # challenge is also accepted so the browser can prompt for credentials.
+        connection.request("PROPFIND", uri_path, body='<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:allprop/></D:propfind>',
                             headers={"Depth": "0", "Content-Type": "application/xml"})
         response = connection.getresponse()
         headers = {key.lower(): value for key, value in response.getheaders()}

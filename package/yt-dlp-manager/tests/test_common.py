@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from common import (validate_url, validate_download_dir, validate_proxy, storage_status, list_files,
                     validate_task, executable_version, get_config, EXECUTABLE_VERSION_TIMEOUT,
-                    webdav_status, webdav_file_url, webdav_directory_url)
+                    webdav_status, webdav_directory_url)
 
 
 class ValidationTests(unittest.TestCase):
@@ -158,23 +158,6 @@ class ValidationTests(unittest.TestCase):
         self.assertFalse(status["ready"])
         self.assertIn("未确认", status["reason"])
 
-    def test_webdav_file_url_quotes_filename_and_stays_inside_download_root(self):
-        import tempfile
-        with tempfile.TemporaryDirectory() as root:
-            name = "测试 视频 #1.mp4"
-            path = os.path.join(root, name)
-            with open(path, "wb") as handle:
-                handle.write(b"video")
-            config = {"download_dir": root, "webdav_port": 6086}
-            status = {"ready": True, "base_url": "http://192.168.6.1:6086/"}
-            with patch("common.validate_download_dir", return_value=root):
-                url = webdav_file_url(path, config=config, status=status)
-                outside = webdav_file_url("/tmp/outside.mp4", config=config, status=status)
-            self.assertEqual(url, "http://192.168.6.1:6086/" +
-                             "tmp/" + os.path.basename(root) + "/" +
-                             "%E6%B5%8B%E8%AF%95%20%E8%A7%86%E9%A2%91%20%231.mp4")
-            self.assertEqual(outside, "")
-
     def test_webdav_directory_url_uses_encoded_absolute_download_path(self):
         config = {"download_dir": "/mnt/sdb1/yt-dlp"}
         status = {"ready": True, "base_url": "http://192.168.6.1:6086/"}
@@ -199,12 +182,6 @@ class ValidationTests(unittest.TestCase):
             patch("common.has_storage_mount", return_value=False)
         ):
             self.assertEqual(webdav_directory_url(config=config, status=status), "")
-
-    def test_webdav_file_url_is_empty_when_service_is_unavailable(self):
-        with patch("common.webdav_status", return_value={"ready": False}):
-            self.assertEqual(webdav_file_url("/mnt/test/video.mp4",
-                                             config={"download_dir": "/mnt/test"}), "")
-
 
 if __name__ == "__main__":
     unittest.main()

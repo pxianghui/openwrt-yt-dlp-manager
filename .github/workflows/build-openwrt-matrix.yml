@@ -153,14 +153,42 @@ jobs:
             grep -Fx "Architecture: $TARGET_ARCH" "$TMP/qjs.control"
             grep -E '^Version: 2026[.]06[.]04(-r)?-?1$' "$TMP/qjs.control"
           else
-            tar -xOf "$APP" .PKGINFO > "$TMP/app.pkginfo"
-            tar -xOf "$QJS" .PKGINFO > "$TMP/qjs.pkginfo"
-            grep -Fx 'pkgname = luci-app-yt-dlp-manager' "$TMP/app.pkginfo"
-            grep -Fx 'pkgver = 0.2.0-r12' "$TMP/app.pkginfo"
-            grep -E '^arch = (noarch|all)$' "$TMP/app.pkginfo"
-            grep -Fx 'pkgname = qjs-runtime' "$TMP/qjs.pkginfo"
-            grep -Fx 'pkgver = 2026.06.04-r1' "$TMP/qjs.pkginfo"
-            grep -Fx "arch = $TARGET_ARCH" "$TMP/qjs.pkginfo"
+            # OpenWrt 25.12 emits APK v3 (ADB containers), not tar archives.
+            # Use the SDK's own apk-tools parser and indexer to validate both
+            # packages; tar/grep against .PKGINFO only works with older APK v2.
+            SDK_ROOT="$RUNNER_TEMP/openwrt-sdk"
+            APK_TOOL="$SDK_ROOT/staging_dir/host/bin/apk"
+            test -x "$APK_TOOL"
+            "$APK_TOOL" mkndx --root "$SDK_ROOT" --keys-dir "$SDK_ROOT" \
+              --allow-untrusted --output "$TMP/packages.adb" "$APP" "$QJS"
+            "$APK_TOOL" adbdump --format json "$TMP/packages.adb" > "$TMP/packages.json"
+            python3 - "$TMP/packages.json" "$TARGET_ARCH" <<'PY'
+          import json
+          import sys
+
+          index_path, target_arch = sys.argv[1:3]
+          with open(index_path, encoding="utf-8") as stream:
+              index = json.load(stream)
+          packages = index.get("packages", index) if isinstance(index, dict) else index
+          if not isinstance(packages, list):
+              raise SystemExit("APK v3 index did not contain a package list")
+
+          expected = {
+              "luci-app-yt-dlp-manager": ("0.2.0-r12", {"noarch", "all"}),
+              "qjs-runtime": ("2026.06.04-r1", {target_arch}),
+          }
+          for name, (version, allowed_arches) in expected.items():
+              matches = [item for item in packages if item.get("name") == name]
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected one APK v3 entry for {name}, found {len(matches)}")
+              item = matches[0]
+              if item.get("version") != version:
+                  raise SystemExit(f"{name}: version={item.get('version')!r}, expected {version!r}")
+              arch = item.get("arch")
+              if arch not in allowed_arches:
+                  raise SystemExit(f"{name}: arch={arch!r}, expected one of {sorted(allowed_arches)}")
+              print(f"Verified {name}: version={version}, arch={arch}")
+          PY
           fi
           echo "Verified native $PACKAGE_FORMAT packages for $TARGET_ARCH."
 

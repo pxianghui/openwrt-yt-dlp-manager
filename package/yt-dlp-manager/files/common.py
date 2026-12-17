@@ -475,6 +475,30 @@ def webdav_status(config=None):
             "reason": ""}
 
 
+def webdav_directory_url(config=None, status=None):
+    """Build the WebDAV collection URL for the configured download directory.
+
+    The WebDAV service used by this project exposes the router filesystem
+    namespace, so /mnt/sdb1/yt-dlp maps to /mnt/sdb1/yt-dlp/ in the URL.
+    This URL is independent of any individual task's filename.
+    """
+    config = config if config is not None else get_config()
+    status = status if status is not None else webdav_status(config)
+    if not status.get("ready"):
+        return ""
+    try:
+        root = validate_download_dir(config.get("download_dir", DEFAULT_DOWNLOAD_DIR))
+        if (not os.path.isdir(root) or os.path.islink(root) or
+                os.path.realpath(root) != root or not has_storage_mount(root)):
+            return ""
+        encoded = "/".join(
+            urllib.parse.quote(part, safe="") for part in root.split("/") if part
+        )
+        return status["base_url"].rstrip("/") + "/" + encoded + "/"
+    except (OSError, TypeError, ValueError, KeyError):
+        return ""
+
+
 def webdav_file_url(filename, config=None, status=None):
     """Build a safe direct-file URL only for a real file inside the download root."""
     config = config if config is not None else get_config()

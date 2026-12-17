@@ -171,6 +171,7 @@ class ValidationTests(unittest.TestCase):
                 url = webdav_file_url(path, config=config, status=status)
                 outside = webdav_file_url("/tmp/outside.mp4", config=config, status=status)
             self.assertEqual(url, "http://192.168.6.1:6086/" +
+                             "tmp/" + os.path.basename(root) + "/" +
                              "%E6%B5%8B%E8%AF%95%20%E8%A7%86%E9%A2%91%20%231.mp4")
             self.assertEqual(outside, "")
 

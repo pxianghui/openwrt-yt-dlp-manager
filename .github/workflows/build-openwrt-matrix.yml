@@ -2,7 +2,7 @@ name: Build OpenWrt IPK and APK matrix
 
 on:
   push:
-    branches: [main, r12-webdav-apk-multiarch, r13-webdav-path-service-controls]
+    branches: [main, r12-webdav-apk-multiarch, r13-webdav-path-service-controls, r14-webdav-directory-click]
     paths:
       - 'Makefile'
       - 'package/**'
@@ -10,7 +10,7 @@ on:
       - 'htdocs/**'
       - '.github/workflows/build-openwrt-matrix.yml'
   pull_request:
-    branches: [main, r10-live-progress-resources, r12-webdav-apk-multiarch]
+    branches: [main, r10-live-progress-resources, r12-webdav-apk-multiarch, r13-webdav-path-service-controls]
     paths:
       - 'Makefile'
       - 'package/**'
@@ -76,7 +76,7 @@ jobs:
             target_arch: aarch64_cortex-a53
 
     steps:
-      - name: Check out R13 source
+      - name: Check out R14 source
         uses: actions/checkout@v4
 
       - name: Install SDK host dependencies
@@ -149,7 +149,7 @@ jobs:
             tar -xOzf "$TMP/app/control.tar.gz" ./control > "$TMP/app.control"
             tar -xOzf "$TMP/qjs/control.tar.gz" ./control > "$TMP/qjs.control"
             grep -Fx 'Architecture: all' "$TMP/app.control"
-            grep -E '^Version: 0[.]2[.]0(-r)?-?13$' "$TMP/app.control"
+            grep -E '^Version: 0[.]2[.]0(-r)?-?14$' "$TMP/app.control"
             grep -Fx "Architecture: $TARGET_ARCH" "$TMP/qjs.control"
             grep -E '^Version: 2026[.]06[.]04(-r)?-?1$' "$TMP/qjs.control"
           else
@@ -174,7 +174,7 @@ jobs:
               raise SystemExit("APK v3 index did not contain a package list")
 
           expected = {
-              "luci-app-yt-dlp-manager": ("0.2.0-r13", {"noarch", "all"}),
+              "luci-app-yt-dlp-manager": ("0.2.0-r14", {"noarch", "all"}),
               "qjs-runtime": ("2026.06.04-r1", {target_arch}),
           }
           for name, (version, allowed_arches) in expected.items():

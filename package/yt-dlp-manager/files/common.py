@@ -490,9 +490,12 @@ def webdav_file_url(filename, config=None, status=None):
             return ""
         if os.path.commonpath([root, target]) != root:
             return ""
-        relative = os.path.relpath(target, root)
-        encoded = "/".join(urllib.parse.quote(part, safe="") for part in relative.split(os.sep))
-        return status["base_url"] + encoded
+        # This WebDAV deployment exposes the router filesystem namespace,
+        # not the download directory as the WebDAV collection root. Preserve
+        # the absolute mounted-storage path in the URI.
+        webdav_path = target.replace(os.sep, "/")
+        encoded = "/".join(urllib.parse.quote(part, safe="") for part in webdav_path.split("/") if part)
+        return status["base_url"].rstrip("/") + "/" + encoded
     except (OSError, TypeError, ValueError, KeyError):
         return ""
 

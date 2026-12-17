@@ -22,6 +22,7 @@ class WorkerCommandTests(unittest.TestCase):
         }
         command = worker.build_command(task, {"proxy": ""}, "/mnt/disk/videos")
         self.assertEqual(command[0], "/usr/bin/yt-dlp")
+        self.assertEqual(command[command.index("--print") + 1], "after_move:filepath")
         self.assertIn("--no-playlist", command)
         self.assertIn("--write-subs", command)
         self.assertIn("--write-thumbnail", command)

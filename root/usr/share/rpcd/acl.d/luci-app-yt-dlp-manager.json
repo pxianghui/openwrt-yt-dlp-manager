@@ -5,6 +5,7 @@
       "ubus": {
         "ytdlp": [
           "status",
+          "service_status",
           "list",
           "get",
           "files",
@@ -23,7 +24,9 @@
           "cancel",
           "remove",
           "update_settings",
-          "delete_file"
+          "delete_file",
+          "service_start",
+          "service_stop"
         ]
       },
       "uci": [

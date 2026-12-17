@@ -12,8 +12,8 @@ import uuid
 from common import (
     TERMINAL, connect_db, get_config, has_storage_mount, list_files, process_alive,
     require_storage_ready, row_dict, storage_status, task_log_path, task_summary,
-    update_task, validate_download_dir, validate_proxy, validate_task, webdav_directory_url,
-    webdav_status, worker_matches
+    update_task, validate_download_dir, validate_proxy, validate_task, validate_webdav_path,
+    webdav_directory_url, webdav_status, webdav_uri_path, worker_matches
 )
 
 SOCKET_PATH = os.environ.get("YTDLPM_SOCKET", "/var/run/yt-dlp-manager.sock")
@@ -239,6 +239,7 @@ def api_settings():
     config["max_concurrent"] = max(1, min(int(config.get("max_concurrent", 1)), 3))
     config["fragment_concurrency"] = max(1, min(int(config.get("fragment_concurrency", 3)), 4))
     config["webdav_port"] = int(config.get("webdav_port", 5000))
+    config["webdav_path"] = config.get("webdav_path", "")
     config["proxy"] = config.get("proxy", "")
     return {"settings": config, "storage": storage_status(config["download_dir"], probe_write=False),
             "webdav": webdav_status(config)}
@@ -344,6 +345,8 @@ def api_update_settings(params):
         if port < 1 or port > 65535:
             raise ValueError("WebDAV 端口必须是 1 到 65535")
         new_values["webdav_port"] = str(port)
+    if "webdav_path" in params:
+        new_values["webdav_path"] = validate_webdav_path(params["webdav_path"])
     if not new_values:
         raise ValueError("没有需要更新的设置")
     target_dir = new_values.get("download_dir", current.get("download_dir"))

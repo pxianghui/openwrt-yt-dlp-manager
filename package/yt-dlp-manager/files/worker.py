@@ -85,6 +85,7 @@ def build_command(task, config, download_dir):
         binary,
         "--newline", "--progress",
         "--progress-template", "download:" + PROGRESS_PREFIX + "%(progress)j",
+        "--print", "after_move:filepath",
         "--socket-timeout", "45",
         "--retries", "10",
         "--extractor-retries", "10",
@@ -178,6 +179,19 @@ def execute_command(command, task_id, path):
                 pass
             continue
         if line:
+            # yt-dlp's progress hook may report a temporary pre-merge name.
+            # --print after_move:filepath gives the final path after post-processing.
+            try:
+                root = validate_download_dir(get_config().get("download_dir"))
+                candidate = os.path.abspath(line)
+                if (candidate.startswith(root.rstrip("/") + "/") and
+                        os.path.commonpath([root, candidate]) == root and
+                        os.path.isfile(candidate) and not os.path.islink(candidate) and
+                        os.path.realpath(candidate) == candidate):
+                    update_task(task_id, filename=candidate[:512])
+                    continue
+            except (OSError, TypeError, ValueError):
+                pass
             last_line = line
             append_log(path, sanitize_log_line(line))
     if process.stdout is not None:

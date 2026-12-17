@@ -12,7 +12,7 @@ import uuid
 from common import (
     TERMINAL, connect_db, get_config, has_storage_mount, list_files, process_alive,
     require_storage_ready, row_dict, storage_status, task_log_path, task_summary,
-    update_task, validate_download_dir, validate_proxy, validate_task, webdav_file_url,
+    update_task, validate_download_dir, validate_proxy, validate_task, webdav_directory_url,
     webdav_status, worker_matches
 )
 
@@ -146,8 +146,12 @@ def api_list(params):
     tasks = []
     for row in rows:
         task = task_summary(row)
-        task["webdav_url"] = (webdav_file_url(task.get("filename", ""), config=config, status=dav)
-                              if row["status"] == "completed" else "")
+        # Completed task clicks always open the shared download directory.
+        # Do not gate this on the task's final filename or per-file URL.
+        task["download_dir_url"] = (
+            webdav_directory_url(config=config, status=dav)
+            if row["status"] == "completed" else ""
+        )
         tasks.append(task)
 
     return {"tasks": tasks}

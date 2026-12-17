@@ -2,7 +2,7 @@ name: Build OpenWrt IPK and APK matrix
 
 on:
   push:
-    branches: [main]
+    branches: [main, r12-webdav-apk-multiarch]
     paths:
       - 'Makefile'
       - 'package/**'

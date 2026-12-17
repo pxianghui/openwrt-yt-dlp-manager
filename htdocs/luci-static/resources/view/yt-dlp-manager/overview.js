@@ -491,19 +491,22 @@ return view.extend({
 				}, _('日志')));
 				rows.push(E('tr', {}, [
 					E('td', {}, [
-						E('div', {}, task.status === 'completed' && task.webdav_url ?
-							E('a', {
-								'href': task.webdav_url,
-								'target': '_blank',
-								'rel': 'noopener noreferrer'
-							}, info) :
-							E('a', {
-								'href': '#',
-								'click': function(ev) {
-									ev.preventDefault();
-									openTaskLogs(task);
+						E('div', {}, E('a', {
+							'href': task.status === 'completed' ? (task.download_dir_url || '#') : '#',
+							'target': task.status === 'completed' && task.download_dir_url ? '_blank' : null,
+							'rel': task.status === 'completed' && task.download_dir_url ? 'noopener noreferrer' : null,
+							'click': function(ev) {
+								if (task.status === 'completed') {
+									if (!task.download_dir_url) {
+										ev.preventDefault();
+										setMessage(_('下载任务已完成，但 WebDAV 下载目录当前不可用。请检查 WebDAV 服务、端口和下载目录挂载。'), true);
+									}
+									return;
 								}
-							}, info)),
+								ev.preventDefault();
+								openTaskLogs(task);
+							}
+						}, info)),
 						E('small', { 'style': 'word-break:break-all;opacity:.7' }, task.url || ''),
 						task.error ? E('div', { 'class': 'error' }, task.error) : ''
 					]),

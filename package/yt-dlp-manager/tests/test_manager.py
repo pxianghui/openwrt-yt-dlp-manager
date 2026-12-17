@@ -90,27 +90,35 @@ class ManagerApiTests(unittest.TestCase):
         schedule.assert_called_once_with()
         self.assertTrue(result["version_checking"])
 
-    def test_list_includes_active_download_resource_metrics(self):
+    def test_update_settings_rejects_invalid_webdav_ports(self):
+        for value in (0, -1, 65536, "not-a-port"):
+            with self.subTest(port=value):
+                with self.assertRaises(ValueError):
+                    manager.api_update_settings({"webdav_port": value})
+
+    def test_completed_tasks_include_webdav_file_url_when_service_is_ready(self):
         created = manager.api_add({"url": "https://example.com/video"})
         task_id = created["id"]
-        manager.update_task(task_id, status="running", worker_pid=43212)
-        with patch("manager._read_process_group_usage", return_value={
-            43212: {"cpu_percent": 3.5, "memory_bytes": 12 * 1024 * 1024}
-        }):
+        manager.update_task(task_id, status="completed", filename="/mnt/test-media/video.mp4")
+        dav = {"ready": True, "base_url": "http://192.168.6.1:5000/"}
+        with (
+            patch("manager.webdav_status", return_value=dav),
+            patch("manager.webdav_file_url", return_value="http://192.168.6.1:5000/video.mp4") as make_url
+        ):
             listed = manager.api_list({"limit": 10})
         task = next(item for item in listed["tasks"] if item["id"] == task_id)
-        self.assertEqual(task["resource"]["cpu_percent"], 3.5)
-        self.assertEqual(task["resource"]["memory_bytes"], 12 * 1024 * 1024)
-        self.assertNotIn("worker_pid", task)
+        self.assertEqual(task["webdav_url"], "http://192.168.6.1:5000/video.mp4")
+        make_url.assert_called_once()
 
-    def test_system_resource_reader_returns_bounded_values(self):
-        resources = manager._system_resources()
-        self.assertGreaterEqual(resources["cpu_cores"], 1)
-        self.assertGreaterEqual(resources["memory_total_bytes"], 0)
-        self.assertGreaterEqual(resources["memory_used_bytes"], 0)
-        if resources["cpu_percent"] is not None:
-            self.assertGreaterEqual(resources["cpu_percent"], 0.0)
-            self.assertLessEqual(resources["cpu_percent"], 100.0)
+    def test_incomplete_tasks_do_not_get_webdav_file_url(self):
+        created = manager.api_add({"url": "https://example.com/video"})
+        task_id = created["id"]
+        with patch("manager.webdav_status", return_value={"ready": True}), \
+             patch("manager.webdav_file_url") as make_url:
+            listed = manager.api_list({"limit": 10})
+        task = next(item for item in listed["tasks"] if item["id"] == task_id)
+        self.assertEqual(task["webdav_url"], "")
+        make_url.assert_not_called()
 
     def test_rejects_invalid_url_before_inserting(self):
         with self.assertRaises(ValueError):

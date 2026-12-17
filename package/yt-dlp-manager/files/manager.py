@@ -12,7 +12,8 @@ import uuid
 from common import (
     TERMINAL, connect_db, get_config, has_storage_mount, list_files, process_alive,
     require_storage_ready, row_dict, storage_status, task_log_path, task_summary,
-    update_task, validate_download_dir, validate_proxy, validate_task, worker_matches
+    update_task, validate_download_dir, validate_proxy, validate_task, webdav_file_url,
+    webdav_status, worker_matches
 )
 
 SOCKET_PATH = os.environ.get("YTDLPM_SOCKET", "/var/run/yt-dlp-manager.sock")
@@ -35,129 +36,6 @@ _VERSION_CACHE = {
 }
 _VERSION_CACHE_LOCK = threading.Lock()
 _VERSION_CACHE_TTL = 600
-_PROCESS_USAGE_SAMPLES = {}
-_SYSTEM_CPU_SAMPLE = None
-
-
-def _system_resources():
-    """Read device CPU, memory and load directly from /proc; spawn no helper processes."""
-    global _SYSTEM_CPU_SAMPLE
-    result = {
-        "cpu_percent": None,
-        "memory_total_bytes": 0,
-        "memory_used_bytes": 0,
-        "memory_available_bytes": 0,
-        "load_1m": None,
-        "cpu_cores": max(1, os.cpu_count() or 1)
-    }
-
-    try:
-        memory = {}
-        with open("/proc/meminfo", "r", encoding="ascii") as handle:
-            for line in handle:
-                key, separator, value = line.partition(":")
-                if separator and key in ("MemTotal", "MemAvailable"):
-                    memory[key] = int(value.strip().split()[0]) * 1024
-        total = memory.get("MemTotal", 0)
-        available = memory.get("MemAvailable", 0)
-        if total > 0:
-            result["memory_total_bytes"] = total
-            result["memory_available_bytes"] = available
-            result["memory_used_bytes"] = max(0, total - available)
-    except (OSError, ValueError, IndexError):
-        pass
-
-    try:
-        with open("/proc/loadavg", "r", encoding="ascii") as handle:
-            result["load_1m"] = float(handle.read().split()[0])
-    except (OSError, ValueError, IndexError):
-        pass
-
-    try:
-        with open("/proc/stat", "r", encoding="ascii") as handle:
-            fields = handle.readline().split()
-        if fields and fields[0] == "cpu" and len(fields) >= 5:
-            counters = [int(value) for value in fields[1:9]]
-            total_ticks = sum(counters)
-            idle_ticks = counters[3] + counters[4]
-            now = time.monotonic()
-            previous = _SYSTEM_CPU_SAMPLE
-            if previous is not None:
-                delta_total = total_ticks - previous[0]
-                delta_idle = idle_ticks - previous[1]
-                if delta_total > 0:
-                    result["cpu_percent"] = round(
-                        max(0.0, min(100.0, (delta_total - delta_idle) * 100.0 / delta_total)), 1
-                    )
-            _SYSTEM_CPU_SAMPLE = (total_ticks, idle_ticks, now)
-    except (OSError, ValueError, IndexError):
-        pass
-
-    return result
-
-
-def _read_process_group_usage(worker_pids):
-    """Sample CPU time and RSS for worker + yt-dlp child processes in each worker process group."""
-    wanted = {int(pid) for pid in worker_pids if pid and int(pid) > 1}
-    if not wanted:
-        _PROCESS_USAGE_SAMPLES.clear()
-        return {}
-
-    totals = {pid: [0, 0] for pid in wanted}
-    try:
-        entries = os.scandir("/proc")
-    except OSError:
-        return {}
-
-    with entries:
-        for entry in entries:
-            if not entry.name.isdigit():
-                continue
-            try:
-                with open(os.path.join("/proc", entry.name, "stat"), "r", encoding="ascii") as handle:
-                    raw = handle.read()
-                # comm is parenthesized and may itself contain spaces or ')'.
-                fields = raw[raw.rfind(")") + 2:].split()
-                process_group = int(fields[2])
-                if process_group not in wanted:
-                    continue
-                cpu_ticks = int(fields[11]) + int(fields[12])
-                resident_pages = max(0, int(fields[21]))
-                totals[process_group][0] += cpu_ticks
-                totals[process_group][1] += resident_pages
-            except (OSError, ValueError, IndexError):
-                continue
-
-    now = time.monotonic()
-    ticks_per_second = float(os.sysconf("SC_CLK_TCK"))
-    page_size = int(os.sysconf("SC_PAGE_SIZE"))
-    cpu_count = float(max(1, os.cpu_count() or 1))
-    result = {}
-    for pid in wanted:
-        cpu_ticks, resident_pages = totals[pid]
-        previous = _PROCESS_USAGE_SAMPLES.get(pid)
-        cpu_percent = None
-        if previous is not None:
-            elapsed = now - previous[1]
-            if elapsed > 0 and cpu_ticks >= previous[0]:
-                # Normalize against all router cores so the result is 0..100%.
-                cpu_percent = round(
-                    max(0.0, min(100.0, (cpu_ticks - previous[0]) * 100.0 /
-                                 ticks_per_second / elapsed / cpu_count)), 1
-                )
-        _PROCESS_USAGE_SAMPLES[pid] = (cpu_ticks, now)
-        result[pid] = {
-            "cpu_percent": cpu_percent,
-            "memory_bytes": resident_pages * page_size
-        }
-
-    for pid in list(_PROCESS_USAGE_SAMPLES):
-        if pid not in wanted:
-            _PROCESS_USAGE_SAMPLES.pop(pid, None)
-
-    return result
-
-
 def _module_status(module):
     try:
         result = subprocess.run(
@@ -253,7 +131,7 @@ def api_status():
         "version_checking": version_checking,
         "cookies": _cookie_status(),
         "storage": storage_status(config.get("download_dir"), probe_write=False),
-        "resources": _system_resources(),
+        "webdav": webdav_status(config),
         "counts": counts
     }
 
@@ -263,16 +141,13 @@ def api_list(params):
     with connect_db() as db:
         rows = db.execute("SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
 
-    active_pids = {
-        int(row["worker_pid"]) for row in rows
-        if row["status"] == "running" and row["worker_pid"]
-    }
-    usage = _read_process_group_usage(active_pids)
+    config = get_config()
+    dav = webdav_status(config)
     tasks = []
     for row in rows:
         task = task_summary(row)
-        pid = row["worker_pid"]
-        task["resource"] = usage.get(int(pid)) if pid and row["status"] == "running" else None
+        task["webdav_url"] = (webdav_file_url(task.get("filename", ""), config=config, status=dav)
+                              if row["status"] == "completed" else "")
         tasks.append(task)
 
     return {"tasks": tasks}
@@ -359,8 +234,10 @@ def api_settings():
     config["download_dir"] = validate_download_dir(config.get("download_dir"))
     config["max_concurrent"] = max(1, min(int(config.get("max_concurrent", 1)), 3))
     config["fragment_concurrency"] = max(1, min(int(config.get("fragment_concurrency", 3)), 4))
+    config["webdav_port"] = int(config.get("webdav_port", 5000))
     config["proxy"] = config.get("proxy", "")
-    return {"settings": config, "storage": storage_status(config["download_dir"], probe_write=False)}
+    return {"settings": config, "storage": storage_status(config["download_dir"], probe_write=False),
+            "webdav": webdav_status(config)}
 
 
 def api_add(params):
@@ -455,6 +332,14 @@ def api_update_settings(params):
         new_values["fragment_concurrency"] = str(value)
     if "proxy" in params:
         new_values["proxy"] = validate_proxy(params["proxy"])
+    if "webdav_port" in params:
+        try:
+            port = int(params["webdav_port"])
+        except (TypeError, ValueError):
+            raise ValueError("WebDAV 端口必须是整数")
+        if port < 1 or port > 65535:
+            raise ValueError("WebDAV 端口必须是 1 到 65535")
+        new_values["webdav_port"] = str(port)
     if not new_values:
         raise ValueError("没有需要更新的设置")
     target_dir = new_values.get("download_dir", current.get("download_dir"))

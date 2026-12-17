@@ -1,4 +1,6 @@
 #!/usr/bin/python3
+import http.client
+import ipaddress
 import json
 import os
 import re
@@ -101,6 +103,7 @@ def get_config():
         "max_concurrent": 1,
         "fragment_concurrency": 3,
         "proxy": "",
+        "webdav_port": 5000,
         "max_history": 100
     }
     test_config = os.environ.get("YTDLPM_TEST_CONFIG")
@@ -114,7 +117,7 @@ def get_config():
             pass
 
     prefix = "yt-dlp-manager.main."
-    integer_keys = {"max_concurrent", "fragment_concurrency", "max_history"}
+    integer_keys = {"max_concurrent", "fragment_concurrency", "webdav_port", "max_history"}
     try:
         result = subprocess.run(
             ["uci", "-q", "show", "yt-dlp-manager.main"],
@@ -384,6 +387,114 @@ def list_files(limit=200, config=None):
                 continue
     result.sort(key=lambda item: (item["modified"], item["name"]), reverse=True)
     return result[:maximum]
+
+
+
+def lan_ipv4_address():
+    """Return the router's configured LAN IPv4 address without guessing WAN addresses."""
+    candidates = []
+    try:
+        result = subprocess.run(
+            ["uci", "-q", "get", "network.lan.ipaddr"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=2, check=False
+        )
+        if result.returncode == 0:
+            candidates.append(result.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    # Some vendor firmwares derive LAN addressing from a bridge interface
+    # rather than a simple network.lan.ipaddr option.
+    try:
+        result = subprocess.run(
+            ["ip", "-4", "-o", "addr", "show", "dev", "br-lan", "scope", "global"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=2, check=False
+        )
+        if result.returncode == 0:
+            for line in result.stdout.splitlines():
+                fields = line.split()
+                if "inet" in fields:
+                    candidates.append(fields[fields.index("inet") + 1].split("/", 1)[0])
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        pass
+
+    for value in candidates:
+        try:
+            address = ipaddress.ip_address(value)
+            if isinstance(address, ipaddress.IPv4Address) and not (
+                    address.is_unspecified or address.is_loopback or address.is_link_local):
+                return str(address)
+        except ValueError:
+            continue
+    return ""
+
+
+def webdav_status(config=None):
+    """Check whether the configured WebDAV TCP endpoint is reachable on the LAN IP.
+
+    The manager does not start or configure a WebDAV daemon. The daemon must
+    separately share the current download directory on this port.
+    """
+    config = config if config is not None else get_config()
+    try:
+        port = int(config.get("webdav_port", 5000))
+    except (TypeError, ValueError):
+        port = 0
+    if not 1 <= port <= 65535:
+        return {"ready": False, "host": "", "port": 0, "base_url": "",
+                "reason": "WebDAV 端口必须是 1 到 65535 之间的整数"}
+
+    host = lan_ipv4_address()
+    if not host:
+        return {"ready": False, "host": "", "port": port, "base_url": "",
+                "reason": "无法读取路由器 LAN IPv4 地址"}
+    base_url = "http://{}:{}/".format(host, port)
+    connection = http.client.HTTPConnection(host, port, timeout=0.6)
+    try:
+        # PROPFIND is a WebDAV method. A 207 response confirms WebDAV;
+        # an authentication challenge also counts as available so the browser
+        # can prompt the user without embedding credentials in the generated URL.
+        connection.request("PROPFIND", "/", body='<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:allprop/></D:propfind>',
+                            headers={"Depth": "0", "Content-Type": "application/xml"})
+        response = connection.getresponse()
+        headers = {key.lower(): value for key, value in response.getheaders()}
+        allow = headers.get("allow", "").upper()
+        is_webdav = response.status == 207 or "PROPFIND" in allow or bool(headers.get("dav"))
+        needs_auth = response.status in (401, 403) and bool(headers.get("www-authenticate"))
+        if not (is_webdav or needs_auth):
+            return {"ready": False, "host": host, "port": port, "base_url": "",
+                    "reason": "该端口有 HTTP 响应，但未确认是可用的 WebDAV 服务"}
+    except (OSError, http.client.HTTPException):
+        return {"ready": False, "host": host, "port": port, "base_url": "",
+                "reason": "WebDAV 服务未在该 LAN 地址和端口上响应"}
+    finally:
+        connection.close()
+    return {"ready": True, "host": host, "port": port, "base_url": base_url,
+            "reason": ""}
+
+
+def webdav_file_url(filename, config=None, status=None):
+    """Build a safe direct-file URL only for a real file inside the download root."""
+    config = config if config is not None else get_config()
+    status = status if status is not None else webdav_status(config)
+    if not status.get("ready") or not isinstance(filename, str) or not filename:
+        return ""
+    try:
+        root = validate_download_dir(config.get("download_dir", DEFAULT_DOWNLOAD_DIR))
+        if os.path.islink(filename):
+            return ""
+        target = os.path.abspath(filename if os.path.isabs(filename) else os.path.join(root, filename))
+        if os.path.islink(target) or not os.path.isfile(target) or os.path.realpath(target) != target:
+            return ""
+        if os.path.commonpath([root, target]) != root:
+            return ""
+        relative = os.path.relpath(target, root)
+        encoded = "/".join(urllib.parse.quote(part, safe="") for part in relative.split(os.sep))
+        return status["base_url"] + encoded
+    except (OSError, TypeError, ValueError, KeyError):
+        return ""
 
 
 def executable_version(binary, args):

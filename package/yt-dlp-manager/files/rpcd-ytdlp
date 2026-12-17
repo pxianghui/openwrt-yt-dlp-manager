@@ -30,6 +30,7 @@ SIGNATURES = {
         "download_dir": "",
         "max_concurrent": 32,
         "fragment_concurrency": 32,
+        "webdav_port": 32,
         "proxy": ""
     }
 }

@@ -6,7 +6,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "files"))
 from unittest.mock import patch
 
 from common import (validate_url, validate_download_dir, validate_proxy, storage_status, list_files,
-                    validate_task, executable_version, get_config, EXECUTABLE_VERSION_TIMEOUT)
+                    validate_task, executable_version, get_config, EXECUTABLE_VERSION_TIMEOUT,
+                    webdav_status, webdav_file_url)
 
 
 class ValidationTests(unittest.TestCase):
@@ -88,6 +89,7 @@ class ValidationTests(unittest.TestCase):
             "yt-dlp-manager.main.download_dir='/mnt/sdb1/yt-dlp'",
             "yt-dlp-manager.main.max_concurrent='2'",
             "yt-dlp-manager.main.fragment_concurrency='4'",
+            "yt-dlp-manager.main.webdav_port='8765'",
             "yt-dlp-manager.main.proxy='http://127.0.0.1:7890'",
             "yt-dlp-manager.main.max_history='150'"
         ])
@@ -97,6 +99,7 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(config["download_dir"], "/mnt/sdb1/yt-dlp")
         self.assertEqual(config["max_concurrent"], 2)
         self.assertEqual(config["fragment_concurrency"], 4)
+        self.assertEqual(config["webdav_port"], 8765)
         self.assertEqual(config["proxy"], "http://127.0.0.1:7890")
         self.assertEqual(config["max_history"], 150)
 
@@ -121,6 +124,60 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(result["mode"], "audio")
         with self.assertRaises(ValueError):
             validate_task({"url": "https://example.com/v", "mode": "shell"})
+
+
+    def test_webdav_status_uses_lan_ip_and_configured_port(self):
+        with (
+            patch("common.lan_ipv4_address", return_value="192.168.6.1"),
+            patch("common.http.client.HTTPConnection") as connect
+        ):
+            response = connect.return_value.getresponse.return_value
+            response.status = 207
+            response.getheaders.return_value = [("DAV", "1")]
+            status = webdav_status({"webdav_port": 6086})
+        self.assertTrue(status["ready"])
+        self.assertEqual(status["host"], "192.168.6.1")
+        self.assertEqual(status["port"], 6086)
+        self.assertEqual(status["base_url"], "http://192.168.6.1:6086/")
+        connect.assert_called_once_with("192.168.6.1", 6086, timeout=0.6)
+        connect.return_value.request.assert_called_once_with(
+            "PROPFIND", "/",
+            body='<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:allprop/></D:propfind>',
+            headers={"Depth": "0", "Content-Type": "application/xml"})
+        connect.return_value.close.assert_called_once()
+
+    def test_webdav_status_rejects_non_webdav_http_listener(self):
+        with (
+            patch("common.lan_ipv4_address", return_value="192.168.6.1"),
+            patch("common.http.client.HTTPConnection") as connect
+        ):
+            response = connect.return_value.getresponse.return_value
+            response.status = 200
+            response.getheaders.return_value = [("Content-Type", "text/plain")]
+            status = webdav_status({"webdav_port": 6086})
+        self.assertFalse(status["ready"])
+        self.assertIn("未确认", status["reason"])
+
+    def test_webdav_file_url_quotes_filename_and_stays_inside_download_root(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as root:
+            name = "测试 视频 #1.mp4"
+            path = os.path.join(root, name)
+            with open(path, "wb") as handle:
+                handle.write(b"video")
+            config = {"download_dir": root, "webdav_port": 6086}
+            status = {"ready": True, "base_url": "http://192.168.6.1:6086/"}
+            with patch("common.validate_download_dir", return_value=root):
+                url = webdav_file_url(path, config=config, status=status)
+                outside = webdav_file_url("/tmp/outside.mp4", config=config, status=status)
+            self.assertEqual(url, "http://192.168.6.1:6086/" +
+                             "%E6%B5%8B%E8%AF%95%20%E8%A7%86%E9%A2%91%20%231.mp4")
+            self.assertEqual(outside, "")
+
+    def test_webdav_file_url_is_empty_when_service_is_unavailable(self):
+        with patch("common.webdav_status", return_value={"ready": False}):
+            self.assertEqual(webdav_file_url("/mnt/test/video.mp4",
+                                             config={"download_dir": "/mnt/test"}), "")
 
 
 if __name__ == "__main__":

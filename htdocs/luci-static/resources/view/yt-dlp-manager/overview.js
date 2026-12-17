@@ -69,7 +69,7 @@ var callLogs = rpc.declare({
 var callUpdateSettings = rpc.declare({
 	object: 'ytdlp',
 	method: 'update_settings',
-	params: [ 'download_dir', 'max_concurrent', 'fragment_concurrency', 'proxy' ],
+	params: [ 'download_dir', 'max_concurrent', 'fragment_concurrency', 'webdav_port', 'proxy' ],
 	expect: { '': {} }
 });
 
@@ -250,6 +250,18 @@ return view.extend({
 						])
 					]),
 					E('div', { 'class': 'cbi-value' }, [
+						E('label', { 'class': 'cbi-value-title', 'for': 'yt-dlp-webdav-port' }, _('WebDAV 服务端口')),
+						E('div', { 'class': 'cbi-value-field' }, [
+							E('input', {
+								'type': 'number', 'id': 'yt-dlp-webdav-port', 'name': 'webdav_port',
+								'class': 'cbi-input-text', 'min': '1', 'max': '65535', 'step': '1',
+								'style': 'width:12em',
+								'value': String((settingsData.settings || {}).webdav_port || 5000)
+							}),
+							E('div', { 'class': 'cbi-value-description' }, _('访问地址自动使用路由器 LAN IPv4；WebDAV 服务需单独运行，并将共享根目录设置为上方的下载目录。'))
+						])
+					]),
+					E('div', { 'class': 'cbi-value' }, [
 						E('label', { 'class': 'cbi-value-title', 'for': 'yt-dlp-concurrency' }, _('最大并发任务数')),
 						E('div', { 'class': 'cbi-value-field' }, [
 							E('select', { 'id': 'yt-dlp-concurrency', 'name': 'max_concurrent', 'class': 'cbi-input-select' }, [
@@ -307,7 +319,7 @@ return view.extend({
 			var cookies = value.cookies || {};
 			var storage = value.storage || {};
 			var counts = value.counts || {};
-			var resources = value.resources || {};
+			var webdav = value.webdav || {};
 			var checking = !!value.version_checking;
 			var storageText = storage.ready ?
 				(_('已就绪：') + (storage.path || '') + '，剩余 ' + formatBytes(storage.free_bytes)) :
@@ -329,19 +341,12 @@ return view.extend({
 				]),
 				E('p', {}, _('网站 Cookies：') + cookieText),
 				E('p', {}, _('下载存储：') + storageText),
+				E('p', {}, _('WebDAV：') + (webdav.ready ?
+					(webdav.base_url || '') : (webdav.reason || _('未配置或不可用')))),
 				E('p', {}, _('任务统计：排队 ') + (counts.queued || 0) +
 					_('，下载中 ') + (counts.running || 0) +
 					_('，完成 ') + (counts.completed || 0) +
 					_('，失败 ') + (counts.failed || 0)),
-				E('p', {}, [
-					_('路由器资源：CPU '),
-					resources.cpu_percent == null ? _('采样中') : Number(resources.cpu_percent).toFixed(1) + '%',
-					'　|　', _('内存 '),
-					resources.memory_total_bytes ? formatBytes(resources.memory_used_bytes) + ' / ' + formatBytes(resources.memory_total_bytes) : _('不可用'),
-					'　|　', _('1 分钟负载 '),
-					resources.load_1m == null ? '-' : Number(resources.load_1m).toFixed(2),
-					resources.cpu_cores ? ' (' + resources.cpu_cores + _(' 核') + ')' : ''
-				]),
 				E('p', { 'class': 'cbi-value-description' }, _('说明：FFmpeg/ffprobe 可用于合并分离的音视频流、音频提取及部分 HLS 场景；未安装时，某些网站只能下载同时包含音视频的合并格式。'))
 			]));
 		}
@@ -424,11 +429,6 @@ return view.extend({
 					progressText += ' · ' + _('速度 ') + formatSpeed(task.speed);
 					if (task.eta !== '' && task.eta != null)
 						progressText += ' · ' + _('剩余 ') + formatEta(task.eta);
-					var resource = task.resource || {};
-					if (resource.cpu_percent != null)
-						progressText += ' · CPU ' + Number(resource.cpu_percent).toFixed(1) + '%';
-					if (resource.memory_bytes != null)
-						progressText += ' · RAM ' + formatBytes(resource.memory_bytes);
 				}
 				var actions = [];
 				if (task.status === 'queued' || task.status === 'running') {
@@ -466,7 +466,19 @@ return view.extend({
 				}, _('日志')));
 				rows.push(E('tr', {}, [
 					E('td', {}, [
-						E('div', {}, info),
+						E('div', {}, task.status === 'completed' && task.webdav_url ?
+							E('a', {
+								'href': task.webdav_url,
+								'target': '_blank',
+								'rel': 'noopener noreferrer'
+							}, info) :
+							E('a', {
+								'href': '#',
+								'click': function(ev) {
+									ev.preventDefault();
+									openTaskLogs(task);
+								}
+							}, info)),
 						E('small', { 'style': 'word-break:break-all;opacity:.7' }, task.url || ''),
 						task.error ? E('div', { 'class': 'error' }, task.error) : ''
 					]),
@@ -599,6 +611,7 @@ return view.extend({
 		var concurrency = settingsForm.elements.max_concurrent;
 		concurrency.value = String((settingsData.settings || {}).max_concurrent || 1);
 		settingsForm.elements.fragment_concurrency.value = String((settingsData.settings || {}).fragment_concurrency || 3);
+		settingsForm.elements.webdav_port.value = String((settingsData.settings || {}).webdav_port || 5000);
 		settingsForm.addEventListener('submit', function(ev) {
 			ev.preventDefault();
 			var fields = settingsForm.elements;
@@ -608,6 +621,7 @@ return view.extend({
 				fields.download_dir.value.trim(),
 				Number(fields.max_concurrent.value),
 				Number(fields.fragment_concurrency.value),
+				Number(fields.webdav_port.value),
 				fields.proxy.value.trim()
 			).then(function(result) {
 				if (result.error) {
@@ -618,6 +632,7 @@ return view.extend({
 				fields.download_dir.value = saved.download_dir || fields.download_dir.value;
 				fields.max_concurrent.value = String(saved.max_concurrent || 1);
 				fields.fragment_concurrency.value = String(saved.fragment_concurrency || 3);
+				fields.webdav_port.value = String(saved.webdav_port || 5000);
 				fields.proxy.value = saved.proxy || '';
 				setMessage(_('设置已保存并已从后台重新读取'), false);
 				refresh();

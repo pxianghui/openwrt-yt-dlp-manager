@@ -49,8 +49,8 @@ jobs:
 
       - name: Download and verify OpenWrt SDK
         run: |
-          SDK_URL="https://downloads.openwrt.org/releases/24.10.5/targets/qualcommax/ipq807x/openwrt-sdk-24.10.5-qualcommax-ipq807x_gcc-13.3.0_musl.Linux-x86_64.tar.zst"
-          SDK_SHA256="c224e2ae4c4d4cb2377bd44ec51d409c5324f484e2057e18f0ff4a26f6987664"
+          SDK_URL="https://downloads.openwrt.org/releases/24.10.6/targets/qualcommax/ipq807x/openwrt-sdk-24.10.6-qualcommax-ipq807x_gcc-13.3.0_musl.Linux-x86_64.tar.zst"
+          SDK_SHA256="6761c62c41083b313639feb78ccf1ee0284a4678c87bcf7a62eeb2c787552680"
           curl -fL --retry 3 "$SDK_URL" -o /tmp/openwrt-sdk.tar.zst
           echo "$SDK_SHA256  /tmp/openwrt-sdk.tar.zst" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/openwrt-sdk"
@@ -97,7 +97,7 @@ jobs:
           tar -xOzf "$TMP/app/control.tar.gz" ./control > "$TMP/app.control"
           tar -xOzf "$TMP/qjs/control.tar.gz" ./control > "$TMP/qjs.control"
           grep -Fx 'Architecture: all' "$TMP/app.control"
-          grep -Fx 'Version: 0.2.0-r11' "$TMP/app.control"
+          grep -Fx 'Version: 0.2.0-r12' "$TMP/app.control"
           grep -F 'python3-requests' "$TMP/app.control"
           grep -F 'python3-urllib3' "$TMP/app.control"
           grep -Fx 'Architecture: aarch64_cortex-a53' "$TMP/qjs.control"

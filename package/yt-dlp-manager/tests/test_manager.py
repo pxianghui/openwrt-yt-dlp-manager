@@ -96,28 +96,31 @@ class ManagerApiTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     manager.api_update_settings({"webdav_port": value})
 
-    def test_completed_tasks_include_webdav_file_url_when_service_is_ready(self):
+    def test_completed_tasks_include_download_directory_url_when_service_is_ready(self):
         created = manager.api_add({"url": "https://example.com/video"})
         task_id = created["id"]
-        manager.update_task(task_id, status="completed", filename="/mnt/test-media/video.mp4")
-        dav = {"ready": True, "base_url": "http://192.168.6.1:5000/"}
+        manager.update_task(task_id, status="completed", filename="")
+        dav = {"ready": True, "base_url": "http://192.168.6.1:6086/"}
+        expected = "http://192.168.6.1:6086/mnt/sdb1/yt-dlp/"
         with (
             patch("manager.webdav_status", return_value=dav),
-            patch("manager.webdav_file_url", return_value="http://192.168.6.1:5000/video.mp4") as make_url
+            patch("manager.webdav_directory_url", return_value=expected) as make_url
         ):
             listed = manager.api_list({"limit": 10})
         task = next(item for item in listed["tasks"] if item["id"] == task_id)
-        self.assertEqual(task["webdav_url"], "http://192.168.6.1:5000/video.mp4")
-        make_url.assert_called_once()
+        self.assertEqual(task["download_dir_url"], expected)
+        make_url.assert_called_once_with(config=manager.get_config(), status=dav)
 
-    def test_incomplete_tasks_do_not_get_webdav_file_url(self):
+    def test_incomplete_tasks_do_not_get_download_directory_url(self):
         created = manager.api_add({"url": "https://example.com/video"})
         task_id = created["id"]
-        with patch("manager.webdav_status", return_value={"ready": True}), \
-             patch("manager.webdav_file_url") as make_url:
+        with (
+            patch("manager.webdav_status", return_value={"ready": True}),
+            patch("manager.webdav_directory_url") as make_url
+        ):
             listed = manager.api_list({"limit": 10})
         task = next(item for item in listed["tasks"] if item["id"] == task_id)
-        self.assertEqual(task["webdav_url"], "")
+        self.assertEqual(task["download_dir_url"], "")
         make_url.assert_not_called()
 
     def test_rejects_invalid_url_before_inserting(self):

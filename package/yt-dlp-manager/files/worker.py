@@ -182,12 +182,9 @@ def execute_command(command, task_id, path):
             # yt-dlp's progress hook may report a temporary pre-merge name.
             # --print after_move:filepath gives the final path after post-processing.
             try:
-                root = validate_download_dir(get_config().get("download_dir"))
                 candidate = os.path.abspath(line)
-                if (candidate.startswith(root.rstrip("/") + "/") and
-                        os.path.commonpath([root, candidate]) == root and
-                        os.path.isfile(candidate) and not os.path.islink(candidate) and
-                        os.path.realpath(candidate) == candidate):
+                if (os.path.isabs(line) and os.path.isfile(candidate) and
+                        not os.path.islink(candidate) and os.path.realpath(candidate) == candidate):
                     update_task(task_id, filename=candidate[:512])
                     continue
             except (OSError, TypeError, ValueError):

@@ -499,31 +499,6 @@ def webdav_directory_url(config=None, status=None):
         return ""
 
 
-def webdav_file_url(filename, config=None, status=None):
-    """Build a safe direct-file URL only for a real file inside the download root."""
-    config = config if config is not None else get_config()
-    status = status if status is not None else webdav_status(config)
-    if not status.get("ready") or not isinstance(filename, str) or not filename:
-        return ""
-    try:
-        root = validate_download_dir(config.get("download_dir", DEFAULT_DOWNLOAD_DIR))
-        if os.path.islink(filename):
-            return ""
-        target = os.path.abspath(filename if os.path.isabs(filename) else os.path.join(root, filename))
-        if os.path.islink(target) or not os.path.isfile(target) or os.path.realpath(target) != target:
-            return ""
-        if os.path.commonpath([root, target]) != root:
-            return ""
-        # This WebDAV deployment exposes the router filesystem namespace,
-        # not the download directory as the WebDAV collection root. Preserve
-        # the absolute mounted-storage path in the URI.
-        webdav_path = target.replace(os.sep, "/")
-        encoded = "/".join(urllib.parse.quote(part, safe="") for part in webdav_path.split("/") if part)
-        return status["base_url"].rstrip("/") + "/" + encoded
-    except (OSError, TypeError, ValueError, KeyError):
-        return ""
-
-
 def executable_version(binary, args):
     path = shutil.which(binary)
     if not path:

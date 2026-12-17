@@ -13,7 +13,7 @@ from common import (
     TERMINAL, connect_db, get_config, has_storage_mount, list_files, process_alive,
     require_storage_ready, row_dict, storage_status, task_log_path, task_summary,
     update_task, validate_download_dir, validate_proxy, validate_task, validate_webdav_path,
-    webdav_directory_url, webdav_status, webdav_uri_path, worker_matches
+    webdav_directory_url, webdav_status, worker_matches
 )
 
 SOCKET_PATH = os.environ.get("YTDLPM_SOCKET", "/var/run/yt-dlp-manager.sock")

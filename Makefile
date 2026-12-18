@@ -5,8 +5,8 @@ LUCI_DEPENDS:=+luci-base +rpcd +python3-light +python3-sqlite3 +python3-urllib +
 LUCI_PKGARCH:=all
 PKG_NAME:=luci-app-yt-dlp-manager
 PKG_VERSION:=0.2.0
-# R16: restore reliable live task-log refresh and terminal log draining.
-PKG_RELEASE:=16
+# R17: remove LuCI media-file browser and file-deletion controls; keep task management only.
+PKG_RELEASE:=17
 
 include $(INCLUDE_DIR)/package.mk
 

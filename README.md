@@ -2,7 +2,7 @@
 
 A standalone LuCI application for managing yt-dlp downloads on OpenWrt and ImmortalWrt.
 
-> **Device-tested baseline:** R11 was the earlier stable baseline. R14 was installed and tested on the router; that test exposed a WebDAV namespace mismatch: the filesystem path `/mnt/usb/yt-dlp` is published by the WebDAV server as URI `/yt-dlp/`. R15 fixes this by separating the filesystem download directory from the WebDAV URI path. The default derives the final directory name, and an explicit URI alias can be configured in LuCI. See [R15 acceptance scope](docs/R15_SCOPE.md).
+> **Device-tested baseline:** R15 has been installed and tested on the router, including the corrected WebDAV collection URL. R16 is a narrowly scoped follow-up for live task-log refresh: it replaces the log modal's dependency on LuCI's shared poll scheduler with a dedicated non-overlapping refresh loop, drains all log chunks before stopping on terminal tasks, and writes the final log line before publishing the terminal state. See [R16 release scope](docs/R16_SCOPE.md).
 
 ## Current implementation
 
@@ -15,7 +15,7 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 - Generic socket timeout, retry/backoff, and configurable fragment concurrency.
 - Optional QuickJS integration that does not disable other yt-dlp JavaScript runtimes.
 - Generic Netscape cookie jar with strict permissions and legacy YouTube-cookie filename fallback.
-- Bounded task logs with incremental offsets, authentication-header redaction, free-space checks, and mounted-storage/write preflight checks.
+- Bounded task logs with incremental byte offsets, independent live refresh, terminal-output draining, authentication-header redaction, free-space checks, and mounted-storage/write preflight checks.
 - LuCI dashboard for adding tasks, live progress/speed/ETA and logs, runtime/storage status, settings, and completed-file listing/deletion.
 - Backend unit tests and GitHub Actions source validation.
 - r7 real-device installation and one complete YouTube VOD HLS command-line download on JDCloud RE-SS-01; R11 is now installed and a YouTube LuCI download plus live speed refresh have passed device acceptance after refreshing the cookie jar.
@@ -36,7 +36,7 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 - Complete full-file duration, playback, seeking and A/V sync checks on the previous 270.58 MiB sample.
 - Test at least one non-YouTube site through the LuCI page. The worker passes the same generic Netscape cookie jar to yt-dlp for all sites; the file can contain cookies for multiple domains, but each site's own valid cookies must be present. A YouTube-only export does not authenticate other sites. Site-specific extractor/network failures must be distinguished from plugin failures.
 - Follow the detailed procedure in [R11 device acceptance checklist](docs/R10_DEVICE_ACCEPTANCE.md).
-- R14 makes completed task titles open the WebDAV download-directory collection, while non-completed task titles open their logs. R15 separates the router filesystem path from the WebDAV URI alias (for example, `/mnt/usb/yt-dlp` -> `/yt-dlp/`) and lets the administrator configure that alias.
+- R14 makes completed task titles open the WebDAV download-directory collection, while non-completed task titles open their logs. R15 separates the router filesystem path from the WebDAV URI alias (for example, `/mnt/usb/yt-dlp` -> `/yt-dlp/`) and lets the administrator configure that alias. R16 restores reliable live log refresh and ensures terminal task status is not shown before the worker's final log line is written.
 - Keep FFmpeg/ffprobe as separate optional packages. They are built and installed independently of the LuCI application; R12 must not bundle them or change their separate build workflow.
 
 ## Accessing completed downloads
@@ -82,7 +82,7 @@ The worker validates the file type, Netscape header, 4 MiB maximum size, restric
 
 ## Install packages
 
-R11 remains the installed baseline. The R12/R13 build matrix is configured to produce native packages from each matching SDK:
+R11 remains the installed baseline. The R16 release build matrix produces native packages from each matching SDK:
 
 - OpenWrt 23.05.6 and 24.10.6: IPK.
 - OpenWrt 25.12.6: APK.
@@ -97,7 +97,7 @@ Do not install a QuickJS binary solely because the CPU architecture string looks
 
 Copy this repository into an OpenWrt build tree as a package directory, select luci-app-yt-dlp-manager in menuconfig, and build it. Install a compatible yt-dlp executable separately before creating tasks.
 
-GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The R12 matrix adds native IPK and APK builds for the listed SDK targets, with a separate QuickJS package per target. R13 package builds and device-level WebDAV/service-control behavior require CI and on-router acceptance. R15 corrects the filesystem-to-WebDAV-URI mapping; see [R15 acceptance scope](docs/R15_SCOPE.md). See [R13 implementation scope](docs/R13_SCOPE.md) for the filesystem-path mapping, final filename tracking, and service-control acceptance steps. R11 remains the installed baseline; its fresh-cookie YouTube LuCI download and live speed refresh have been confirmed. A successful CI build does not prove compatibility with every device, site, vendor snapshot or feed.
+GitHub Actions validates Python unit tests, JSON/shell metadata, and LuCI JavaScript syntax. The five-target matrix builds native IPK/APK packages and a separate target-specific QuickJS package. R15 corrects the filesystem-to-WebDAV-URI mapping; R16 fixes live task-log refresh and terminal log draining. See [R15 acceptance scope](docs/R15_SCOPE.md) and [R16 release scope](docs/R16_SCOPE.md). R11 remains the installed baseline; its fresh-cookie YouTube LuCI download and live speed refresh have been confirmed. A successful CI build does not prove compatibility with every device, site, vendor snapshot or feed.
 
 ## License
 

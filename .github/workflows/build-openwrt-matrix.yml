@@ -175,7 +175,7 @@ jobs:
               raise SystemExit("APK v3 index did not contain a package list")
 
           expected = {
-              "luci-app-yt-dlp-manager": ("0.2.0-r16", {"noarch", "all"}),
+              "luci-app-yt-dlp-manager": ("0.2.0-r17", {"noarch", "all"}),
               "qjs-runtime": ("2026.06.04-r1", {target_arch}),
           }
           for name, (version, allowed_arches) in expected.items():

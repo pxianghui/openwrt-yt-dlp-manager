@@ -36,13 +36,6 @@ var callList = rpc.declare({
 	expect: { '': {} }
 });
 
-var callFiles = rpc.declare({
-	object: 'ytdlp',
-	method: 'files',
-	params: [ 'limit' ],
-	expect: { '': {} }
-});
-
 var callSettings = rpc.declare({
 	object: 'ytdlp',
 	method: 'settings',
@@ -67,13 +60,6 @@ var callRemove = rpc.declare({
 	object: 'ytdlp',
 	method: 'remove',
 	params: [ 'id' ],
-	expect: { '': {} }
-});
-
-var callDeleteFile = rpc.declare({
-	object: 'ytdlp',
-	method: 'delete_file',
-	params: [ 'name' ],
 	expect: { '': {} }
 });
 
@@ -148,13 +134,11 @@ return view.extend({
 		return Promise.all([
 			callStatus(),
 			callList(100),
-			callFiles(200),
 			callSettings()
 		]).catch(function(err) {
 			return [
 				{ error: err.message || String(err) },
 				{ tasks: [] },
-				{ files: [] },
 				{ settings: {} }
 			];
 		});
@@ -164,10 +148,8 @@ return view.extend({
 		var self = this;
 		var status = data[0] || {};
 		var taskData = data[1] || {};
-		var fileData = data[2] || {};
-		var settingsData = data[3] || {};
+		var settingsData = data[2] || {};
 		var tasksNode = E('tbody');
-		var filesNode = E('tbody');
 		var messageNode = E('div', { 'class': 'alert-message', 'style': 'display:none' });
 		var statusNode = E('div');
 		var root = E('div', { 'class': 'cbi-map', 'id': 'yt-dlp-manager-view' }, [
@@ -239,18 +221,6 @@ return view.extend({
 						])),
 						tasksNode
 					])
-				])
-			]),
-			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, _('下载文件')),
-				E('table', { 'class': 'table' }, [
-					E('thead', {}, E('tr', {}, [
-						E('th', {}, _('文件名')),
-						E('th', {}, _('大小')),
-						E('th', {}, _('修改时间')),
-						E('th', {}, _('操作'))
-					])),
-					filesNode
 				])
 			]),
 			E('div', { 'class': 'cbi-section' }, [
@@ -582,37 +552,8 @@ return view.extend({
 			dom.content(tasksNode, rows);
 		}
 
-		function renderFiles(items) {
-			var rows = [];
-			(items || []).forEach(function(file) {
-				rows.push(E('tr', {}, [
-					E('td', { 'style': 'word-break:break-all' }, file.name),
-					E('td', {}, formatBytes(file.size)),
-					E('td', {}, new Date(file.modified * 1000).toLocaleString()),
-					E('td', {}, E('button', {
-						'class': 'cbi-button cbi-button-remove',
-						'click': function() {
-							if (!confirm(_('确定删除文件？') + '\n' + file.name))
-								return;
-							callDeleteFile(file.name).then(function(result) {
-								setMessage(result.error || _('文件已删除'), !!result.error);
-								refresh();
-							}).catch(function(err) {
-								setMessage(err.message || String(err), true);
-							});
-						}
-					}, _('删除')))
-				]));
-			});
-			if (!rows.length)
-				rows.push(E('tr', {}, E('td', { 'colspan': 4 }, _('目录中暂无文件，或下载目录尚未挂载'))));
-			dom.content(filesNode, rows);
-		}
-
 		var statusRefreshPending = false;
 		var taskRefreshPending = false;
-		var fileRefreshPending = false;
-
 		function refreshStatus() {
 			if (statusRefreshPending)
 				return Promise.resolve();
@@ -645,24 +586,8 @@ return view.extend({
 			});
 		}
 
-		function refreshFiles() {
-			if (fileRefreshPending)
-				return Promise.resolve();
-			fileRefreshPending = true;
-			return callFiles(200).then(function(result) {
-				if (result && !result.error)
-					renderFiles(result.files);
-				else if (result && result.error)
-					setMessage(_('读取文件列表失败：') + result.error, true);
-			}).catch(function(err) {
-				setMessage(_('读取文件列表失败：') + (err.message || err), true);
-			}).finally(function() {
-				fileRefreshPending = false;
-			});
-		}
-
 		function refresh() {
-			return Promise.all([refreshStatus(), refreshTasks(), refreshFiles()]);
+			return Promise.all([refreshStatus(), refreshTasks()]);
 		}
 
 		var addForm = root.querySelector('#yt-dlp-add-form');
@@ -776,20 +701,17 @@ return view.extend({
 
 		renderStatus(status);
 		renderTasks(taskData.tasks);
-		renderFiles(fileData.files);
 		if (status.error)
 			setMessage(_('页面已加载，但读取后台状态失败：') + status.error, true);
 
 		var viewWasMounted = false;
-		var taskPollFn, statusPollFn, filesPollFn;
+		var taskPollFn, statusPollFn;
 
 		function stopViewPolling() {
 			if (taskPollFn)
 				poll.remove(taskPollFn);
 			if (statusPollFn)
 				poll.remove(statusPollFn);
-			if (filesPollFn)
-				poll.remove(filesPollFn);
 		}
 
 		function viewIsActive() {
@@ -812,15 +734,10 @@ return view.extend({
 		statusPollFn = function() {
 			return viewIsActive() ? Promise.all([refreshStatus(), refreshServiceStatus()]) : undefined;
 		};
-		filesPollFn = function() {
-			return viewIsActive() ? refreshFiles() : undefined;
-		};
-
-		// Active downloads: one small SQLite read every 2s. Device metrics and
-		// storage listing are deliberately slower to limit load on low-end routers.
+		// Only task metadata and runtime status are polled. The UI never scans,
+		// lists, refreshes, or deletes media files in the download directory.
 		poll.add(taskPollFn, 2);
 		poll.add(statusPollFn, 15);
-		poll.add(filesPollFn, 30);
 		if (!poll.active())
 			poll.start();
 

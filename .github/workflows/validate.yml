@@ -59,3 +59,16 @@ jobs:
           if (logs.includes('poll.add(') || logs.includes('poll.remove('))
             throw new Error('Task log refresh must not depend on LuCI shared poll scheduler');
           NODE
+      - name: Validate task-only LuCI dashboard
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const source = fs.readFileSync('htdocs/luci-static/resources/view/yt-dlp-manager/overview.js', 'utf8');
+          for (const token of ['callFiles', 'callDeleteFile', 'refreshFiles', 'renderFiles', 'filesPollFn', '下载文件'])
+            if (source.includes(token))
+              throw new Error('LuCI must not expose or poll downloaded files: ' + token);
+          if (!source.includes('poll.add(taskPollFn, 2)'))
+            throw new Error('Task list polling must remain enabled');
+          if (!source.includes('callRemove(task.id)'))
+            throw new Error('Task-record deletion must remain available');
+          NODE

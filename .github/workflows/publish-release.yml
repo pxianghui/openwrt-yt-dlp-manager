@@ -1,4 +1,4 @@
-name: Publish formal R16 release
+name: Publish formal R17 release
 
 on:
   pull_request:
@@ -6,6 +6,7 @@ on:
       - closed
     branches:
       - main
+      - r16-live-task-logs-release
 
 permissions:
   contents: write
@@ -13,7 +14,7 @@ permissions:
 
 jobs:
   publish:
-    if: ${{ github.event.pull_request.merged && github.event.pull_request.head.ref == 'r16-live-task-logs-release' }}
+    if: ${{ github.event.pull_request.merged && github.event.pull_request.head.ref == 'r17-task-only-dashboard' }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check out merged release source
@@ -53,7 +54,7 @@ jobs:
           for package in "${packages[@]}"; do
             case "$package" in
               *luci-app-yt-dlp-manager*)
-                case "$package" in *0.2.0-r16*) ;; *) echo "Unexpected manager package version: $package"; exit 1 ;; esac
+                case "$package" in *0.2.0-r17*) ;; *) echo "Unexpected manager package version: $package"; exit 1 ;; esac
                 manager_count=$((manager_count + 1))
                 ;;
               *qjs-runtime*) quickjs_count=$((quickjs_count + 1)) ;;
@@ -64,19 +65,19 @@ jobs:
           test "$quickjs_count" -eq 5
           sha256sum "${packages[@]}" > release-assets/SHA256SUMS
           cat > "$RUNNER_TEMP/release-notes.md" <<'EOF'
-          ## yt-dlp Manager 0.2.0-r16
+          ## yt-dlp Manager 0.2.0-r17
 
-          Formal release following R15 device acceptance.
+          Formal release following successful R17 five-target matrix validation.
 
-          - Restores reliable live task-log updates using a dedicated, non-overlapping refresh loop.
-          - Drains terminal logs across all 64 KiB chunks before stopping.
-          - Writes final worker log output before publishing terminal task state.
-          - Preserves R15 WebDAV URI mapping, task navigation, service controls and downloader behavior.
+          - Removes the LuCI downloaded-file browser, file deletion controls, and file-list polling.
+          - Keeps LuCI focused on download tasks: creation, live progress, speed, ETA, cancellation, task logs, and task-record management.
+          - Completed media files remain untouched in the configured storage directory and are accessed through Samba4/WebDAV.
+          - Preserves R16 live task-log refresh and downloader behavior.
 
-          Includes native IPK/APK packages and target-specific QuickJS runtime packages for all five validated SDK targets. See the repository's R16 release scope for acceptance details.
+          Includes native IPK/APK packages and target-specific QuickJS runtime packages for all five validated SDK targets. See the repository's R17 release scope for acceptance details.
           EOF
-          if gh release view v0.2.0-r16 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.2.0-r16 "${packages[@]}" release-assets/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          if gh release view v0.2.0-r17 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.2.0-r17 "${packages[@]}" release-assets/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create v0.2.0-r16 "${packages[@]}" release-assets/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$MERGE_SHA" --title "yt-dlp Manager 0.2.0-r16" --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release create v0.2.0-r17 "${packages[@]}" release-assets/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$MERGE_SHA" --title "yt-dlp Manager 0.2.0-r17" --notes-file "$RUNNER_TEMP/release-notes.md"
           fi

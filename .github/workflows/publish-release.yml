@@ -21,6 +21,69 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.merge_commit_sha }}
 
-      - name: Confirm release workflow trigger
+      - name: Locate the successful five-target matrix build
+        id: matrix
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          echo "R16 merge detected; release assets will only be published after the five-target matrix is verified."
+          RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --branch "$PR_BRANCH" --event pull_request --limit 100 \\
+            --json databaseId,headSha,conclusion,workflowName \\
+            --jq ".[] | select(.headSha == \\"$PR_HEAD_SHA\\" and .workflowName == \\"Build OpenWrt IPK and APK matrix\\" and .conclusion == \\"success\\") | .databaseId" | head -n 1)"
+          test -n "$RUN_ID"
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Download all five target artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh run download "${{ steps.matrix.outputs.run_id }}" --repo "$GITHUB_REPOSITORY" --dir release-assets
+          for artifact in \\
+            yt-dlp-manager-openwrt-23.05.6-ramips-mt7621 \\
+            yt-dlp-manager-openwrt-24.10.6-ramips-mt7621 \\
+            yt-dlp-manager-openwrt-24.10.6-qualcommax-ipq807x \\
+            yt-dlp-manager-openwrt-25.12.6-ramips-mt7621 \\
+            yt-dlp-manager-openwrt-25.12.6-qualcommax-ipq60xx; do
+            test -d "release-assets/$artifact"
+          done
+
+      - name: Verify package count, generate checksums and publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          mapfile -t packages < <(find release-assets -type f | grep -E '[.](ipk|apk)$' | sort)
+          test "${#packages[@]}" -eq 10
+          manager_count=0
+          quickjs_count=0
+          for package in "${packages[@]}"; do
+            case "$package" in
+              *luci-app-yt-dlp-manager*)
+                case "$package" in *0.2.0-r16*) ;; *) echo "Unexpected manager package version: $package"; exit 1 ;; esac
+                manager_count=$((manager_count + 1))
+                ;;
+              *qjs-runtime*) quickjs_count=$((quickjs_count + 1)) ;;
+              *) echo "Unexpected release asset: $package"; exit 1 ;;
+            esac
+          done
+          test "$manager_count" -eq 5
+          test "$quickjs_count" -eq 5
+          sha256sum "${packages[@]}" > release-assets/SHA256SUMS
+          cat > "$RUNNER_TEMP/release-notes.md" <<'EOF'
+          ## yt-dlp Manager 0.2.0-r16
+
+          Formal release following R15 device acceptance.
+
+          - Restores reliable live task-log updates using a dedicated, non-overlapping refresh loop.
+          - Drains terminal logs across all 64 KiB chunks before stopping.
+          - Writes final worker log output before publishing terminal task state.
+          - Preserves R15 WebDAV URI mapping, task navigation, service controls and downloader behavior.
+
+          Includes native IPK/APK packages and target-specific QuickJS runtime packages for all five validated SDK targets. See the repository's R16 release scope for acceptance details.
+          EOF
+          if gh release view v0.2.0-r16 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload v0.2.0-r16 "${packages[@]}" release-assets/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create v0.2.0-r16 "${packages[@]}" release-assets/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$MERGE_SHA" --title "yt-dlp Manager 0.2.0-r16" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi

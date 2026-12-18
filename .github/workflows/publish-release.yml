@@ -1,4 +1,4 @@
-name: Publish formal R16 release
+name: Publish formal R17 release
 
 on:
   pull_request:
@@ -6,9 +6,10 @@ on:
       - closed
     branches:
       - main
+      - r16-live-task-logs-release
   push:
     branches:
-      - main
+      - r16-live-task-logs-release
 
 permissions:
   contents: write
@@ -16,7 +17,7 @@ permissions:
 
 jobs:
   publish:
-    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.head.ref == 'r16-live-task-logs-release') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-r16]')) }}
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.head.ref == 'r17-task-only-dashboard') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-r17]')) }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check out merged release source
@@ -28,8 +29,8 @@ jobs:
         id: matrix
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_BRANCH: ${{ github.event.pull_request.head.ref || 'r16-live-task-logs-release' }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '0b7b5e300c8ce37878759195212b1d524acb3d9b' }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref || 'r17-task-only-dashboard' }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '74c3df56d547aa96bf9beee29e482598e6abb40d' }}
         run: |
           RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --branch "$PR_BRANCH" --event pull_request --limit 100 --json databaseId,headSha,conclusion,workflowName | jq -r --arg sha "$PR_HEAD_SHA" '.[] | select(.headSha == $sha and .workflowName == "Build OpenWrt IPK and APK matrix" and .conclusion == "success") | .databaseId' | head -n 1)"
           test -n "$RUN_ID"
@@ -39,32 +40,29 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh run download "${{ steps.matrix.outputs.run_id }}" --repo "$GITHUB_REPOSITORY" --dir release-assets
-          mkdir -p release-assets/publish
+          mkdir -p release-assets/raw release-assets/publish
+          gh run download "${{ steps.matrix.outputs.run_id }}" --repo "$GITHUB_REPOSITORY" --dir release-assets/raw
           for artifact in yt-dlp-manager-openwrt-23.05.6-ramips-mt7621 yt-dlp-manager-openwrt-24.10.6-ramips-mt7621 yt-dlp-manager-openwrt-24.10.6-qualcommax-ipq807x yt-dlp-manager-openwrt-25.12.6-ramips-mt7621 yt-dlp-manager-openwrt-25.12.6-qualcommax-ipq60xx; do
-            test -d "release-assets/$artifact"
+            test -d "release-assets/raw/$artifact"
             target="${artifact#yt-dlp-manager-openwrt-}"
             while IFS= read -r -d '' package; do
               filename="$(basename "$package")"
               extension="${filename##*.}"
               stem="${filename%.*}"
               cp "$package" "release-assets/publish/${stem}-${target}.${extension}"
-            done < <(find "release-assets/$artifact" -type f \( -name '*.ipk' -o -name '*.apk' \) -print0)
+            done < <(find "release-assets/raw/$artifact" -type f \( -name '*.ipk' -o -name '*.apk' \) -print0)
           done
 
-      - name: Verify packages, generate checksums and publish release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+      - name: Verify package count and generate checksums
         run: |
-          mapfile -t packages < <(find release-assets/publish -type f \( -name '*.ipk' -o -name '*.apk' \) | sort)
+          mapfile -t packages < <(find release-assets/publish -type f | grep -E '[.](ipk|apk)$' | sort)
           test "${#packages[@]}" -eq 10
           manager_count=0
           quickjs_count=0
           for package in "${packages[@]}"; do
             case "$package" in
               *luci-app-yt-dlp-manager*)
-                case "$package" in *0.2.0-16*|*0.2.0-r16*) ;; *) echo "Unexpected manager package version: $package"; exit 1 ;; esac
+                case "$package" in *0.2.0-17*|*0.2.0-r17*) ;; *) echo "Unexpected manager package version: $package"; exit 1 ;; esac
                 manager_count=$((manager_count + 1))
                 ;;
               *qjs-runtime*) quickjs_count=$((quickjs_count + 1)) ;;
@@ -74,26 +72,50 @@ jobs:
           test "$manager_count" -eq 5
           test "$quickjs_count" -eq 5
           sha256sum "${packages[@]}" > release-assets/publish/SHA256SUMS
-
           cat > "$RUNNER_TEMP/release-notes.md" <<'EOF'
-          ## yt-dlp Manager 0.2.0-r16
+          ## yt-dlp Manager 0.2.0-r17
 
-          Formal release following R15 device acceptance.
+          Formal release following successful R17 five-target matrix validation.
 
-          - Restores reliable live task-log updates using a dedicated, non-overlapping refresh loop.
-          - Drains terminal logs across all 64 KiB chunks before stopping.
-          - Writes final worker log output before publishing terminal task state.
-          - Preserves R15 WebDAV URI mapping, task navigation, service controls and downloader behavior.
+          - Removes the LuCI downloaded-file browser, file deletion controls, and file-list polling.
+          - Keeps LuCI focused on download tasks: creation, live progress, speed, ETA, cancellation, task logs, and task-record management.
+          - Completed media files remain untouched in the configured storage directory and are accessed through Samba4/WebDAV.
+          - Preserves R16 live task-log refresh and downloader behavior.
 
-          Includes native IPK/APK packages and target-specific QuickJS runtime packages for all five validated SDK targets. See the repository's R16 release scope for acceptance details.
+          Includes native IPK/APK packages and target-specific QuickJS runtime packages for all five validated SDK targets. Each asset name includes its target to prevent collisions. See the repository's R17 release scope for acceptance details.
           EOF
 
-          if ! gh release view v0.2.0-r16 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create v0.2.0-r16 --repo "$GITHUB_REPOSITORY" --target "$MERGE_SHA" --title "yt-dlp Manager 0.2.0-r16" --notes-file "$RUNNER_TEMP/release-notes.md"
+      - name: Remove previous R17 assets before replacing them
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v0.2.0-r17 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            while IFS= read -r asset; do
+              gh release delete-asset v0.2.0-r17 "$asset" --repo "$GITHUB_REPOSITORY" --yes
+            done < <(gh release view v0.2.0-r17 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           fi
 
-          while IFS= read -r asset; do
-            gh release delete-asset v0.2.0-r16 "$asset" --repo "$GITHUB_REPOSITORY" --yes
-          done < <(gh release view v0.2.0-r16 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+      - name: Publish R17 release and upload all target packages
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: v0.2.0-r17
+          target_commitish: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          name: yt-dlp Manager 0.2.0-r17
+          body_path: ${{ runner.temp }}/release-notes.md
+          files: |
+            release-assets/publish/*.ipk
+            release-assets/publish/*.apk
+            release-assets/publish/SHA256SUMS
+          fail_on_unmatched_files: true
+          overwrite_files: true
 
-          gh release upload v0.2.0-r16 "${packages[@]}" release-assets/publish/SHA256SUMS --repo "$GITHUB_REPOSITORY"
+      - name: Remove superseded R16 release and tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v0.2.0-r16 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release delete v0.2.0-r16 --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          else
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/v0.2.0-r16" || true
+          fi

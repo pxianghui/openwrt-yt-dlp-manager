@@ -308,8 +308,8 @@ if __name__ == "__main__":
         run(task_id)
     except Exception as exc:
         try:
-            update_task(task_id, status="failed", worker_pid=None, error=str(exc)[:500])
             append_log(task_log_path(task_id), "任务失败：" + str(exc))
+            update_task(task_id, status="failed", worker_pid=None, error=str(exc)[:500])
         except Exception:
             pass
         sys.exit(1)

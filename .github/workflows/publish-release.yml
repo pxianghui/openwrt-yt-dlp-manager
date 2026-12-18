@@ -1,0 +1,114 @@
+name: Publish formal R16 release
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    if: github.event.pull_request.merged == true && github.event.pull_request.head.ref == 'r16-live-task-logs-release'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out merged release source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - name: Verify successful five-target build and locate artifacts
+        id: build
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const expected = [
+              'yt-dlp-manager-openwrt-23.05.6-ramips-mt7621',
+              'yt-dlp-manager-openwrt-24.10.6-ramips-mt7621',
+              'yt-dlp-manager-openwrt-24.10.6-qualcommax-ipq807x',
+              'yt-dlp-manager-openwrt-25.12.6-ramips-mt7621',
+              'yt-dlp-manager-openwrt-25.12.6-qualcommax-ipq60xx'
+            ];
+            const { data } = await github.rest.actions.listWorkflowRunsForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              branch: pr.head.ref,
+              event: 'pull_request',
+              per_page: 100
+            });
+            const run = data.workflow_runs.find(item =>
+              item.name === 'Build OpenWrt IPK and APK matrix' &&
+              item.head_sha === pr.head.sha &&
+              item.status === 'completed' &&
+              item.conclusion === 'success'
+            );
+            if (!run)
+              core.setFailed('No successful five-target matrix build exists for the exact merged source commit.');
+            else {
+              const { data: artifactData } = await github.rest.actions.listWorkflowRunArtifacts({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: run.id,
+                per_page: 100
+              });
+              const available = artifactData.artifacts.filter(item => !item.expired);
+              const missing = expected.filter(name => !available.some(item => item.name === name));
+              if (missing.length)
+                core.setFailed('Missing or expired build artifacts: ' + missing.join(', '));
+              else {
+                core.setOutput('run-id', String(run.id));
+                core.setOutput('merge-sha', pr.merge_commit_sha);
+                core.info('Verified five target artifacts from successful run ' + run.id);
+              }
+            }
+
+      - name: Download all native package artifacts
+        if: steps.build.outputs.run-id != ''
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.build.outputs.run-id }}
+          path: release-assets
+
+      - name: Verify release payload and publish GitHub Release
+        if: steps.build.outputs.run-id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MERGE_SHA: ${{ steps.build.outputs.merge-sha }}
+        run: |
+          mapfile -t packages < <(find release-assets -type f \\( -name '*.ipk' -o -name '*.apk' \\) | sort)
+          test "${#packages[@]}" -eq 10
+          for package in "${packages[@]}"; do
+            case "$package" in
+              *luci-app-yt-dlp-manager*)
+                case "$package" in *0.2.0-r16*) ;; *) echo "Unexpected manager package version: $package"; exit 1 ;; esac
+                ;;
+              *qjs-runtime*) ;;
+              *) echo "Unexpected release asset: $package"; exit 1 ;;
+            esac
+          done
+          sha256sum "${packages[@]}" > release-assets/SHA256SUMS
+          cat > "$RUNNER_TEMP/release-notes.md" <<'EOF'
+          ## yt-dlp Manager 0.2.0-r16
+
+          Formal release following R15 device acceptance.
+
+          - Restores reliable live task-log updates using a dedicated, non-overlapping refresh loop.
+          - Drains terminal logs across all 64 KiB chunks before stopping.
+          - Writes final worker log output before publishing terminal task state.
+          - Preserves R15 WebDAV URI mapping, task navigation, service controls and downloader behavior.
+
+          Includes native IPK/APK packages and target-specific QuickJS runtime packages for all five validated SDK targets. See the repository's R16 release scope for acceptance details.
+          EOF
+          if gh release view v0.2.0-r16 >/dev/null 2>&1; then
+            gh release upload v0.2.0-r16 "${packages[@]}" release-assets/SHA256SUMS --clobber
+          else
+            gh release create v0.2.0-r16 "${packages[@]}" release-assets/SHA256SUMS \\
+              --target "$MERGE_SHA" \\
+              --title "yt-dlp Manager 0.2.0-r16" \\
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi

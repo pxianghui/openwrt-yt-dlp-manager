@@ -327,9 +327,9 @@ class WorkerRunIntegrationTests(unittest.TestCase):
                 events.append(("terminal", values["status"]))
             return original_update_task(task_id, **values)
 
-        with patch.object(worker, "append_log", side_effect=track_append_log), \\
-                patch.object(worker, "update_task", side_effect=track_update_task):
-            worker.run(self.task_id)
+        with patch.object(worker, "append_log", side_effect=track_append_log):
+            with patch.object(worker, "update_task", side_effect=track_update_task):
+                worker.run(self.task_id)
 
         self.assertEqual(events, [("log", "下载完成"), ("terminal", "completed")])
         with connect_db() as db:

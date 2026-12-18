@@ -16,7 +16,7 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 - Optional QuickJS integration that does not disable other yt-dlp JavaScript runtimes.
 - Generic Netscape cookie jar with strict permissions and legacy YouTube-cookie filename fallback.
 - Bounded task logs with incremental byte offsets, independent live refresh, terminal-output draining, authentication-header redaction, free-space checks, and mounted-storage/write preflight checks.
-- LuCI dashboard for adding tasks, live progress/speed/ETA and logs, runtime/storage status, settings, and completed-file listing/deletion.
+- LuCI dashboard for adding and managing download tasks, live progress/speed/ETA and logs, runtime/storage status, and settings. Media-file listing and deletion are intentionally not provided in LuCI.
 - Backend unit tests and GitHub Actions source validation.
 - r7 real-device installation and one complete YouTube VOD HLS command-line download on JDCloud RE-SS-01; R11 is now installed and a YouTube LuCI download plus live speed refresh have passed device acceptance after refreshing the cookie jar.
 
@@ -36,7 +36,7 @@ A standalone LuCI application for managing yt-dlp downloads on OpenWrt and Immor
 - Complete full-file duration, playback, seeking and A/V sync checks on the previous 270.58 MiB sample.
 - Test at least one non-YouTube site through the LuCI page. The worker passes the same generic Netscape cookie jar to yt-dlp for all sites; the file can contain cookies for multiple domains, but each site's own valid cookies must be present. A YouTube-only export does not authenticate other sites. Site-specific extractor/network failures must be distinguished from plugin failures.
 - Follow the detailed procedure in [R11 device acceptance checklist](docs/R10_DEVICE_ACCEPTANCE.md).
-- R14 makes completed task titles open the WebDAV download-directory collection, while non-completed task titles open their logs. R15 separates the router filesystem path from the WebDAV URI alias (for example, `/mnt/usb/yt-dlp` -> `/yt-dlp/`) and lets the administrator configure that alias. R16 restores reliable live log refresh and ensures terminal task status is not shown before the worker's final log line is written.
+- R14 makes completed task titles open the WebDAV download-directory collection, while non-completed task titles open their logs. R15 separates the router filesystem path from the WebDAV URI alias (for example, `/mnt/usb/yt-dlp` -> `/yt-dlp/`) and lets the administrator configure that alias. R16 restores reliable live log refresh and ensures terminal task status is not shown before the worker's final log line is written. R17 removes the LuCI completed-file browser, file-list polling, and file-deletion controls; downloads remain on disk and are accessed externally through Samba4/WebDAV.
 - Keep FFmpeg/ffprobe as separate optional packages. They are built and installed independently of the LuCI application; R12 must not bundle them or change their separate build workflow.
 
 ## Accessing completed downloads
@@ -56,7 +56,7 @@ The manager does not install, start, or configure the WebDAV daemon, and it does
 5. Media output is restricted to an existing mounted directory under /mnt or /media; the service will not silently write media to flash overlay.
 6. Cookie files are explicitly supplied by the administrator, stored with restrictive permissions, and never displayed or logged.
 7. Task count, concurrency, and log size are bounded.
-8. Temporary .part/.ytdl resume data is hidden from the completed-file list and cannot be deleted through the file API.
+8. LuCI does not enumerate or delete downloaded media files. Completed files remain in the configured storage directory and are accessed through the user's Samba4/WebDAV services.
 
 ## Runtime dependencies
 

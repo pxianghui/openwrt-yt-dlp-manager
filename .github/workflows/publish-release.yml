@@ -36,7 +36,7 @@ jobs:
           test -n "$RUN_ID"
           echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
 
-      - name: Download all five target artifacts
+      - name: Download and uniquely name all five target artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -53,19 +53,15 @@ jobs:
             done < <(find "release-assets/raw/$artifact" -type f \( -name '*.ipk' -o -name '*.apk' \) -print0)
           done
 
-      - name: Verify package count, generate checksums and publish release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+      - name: Verify package count and generate checksums
         run: |
-          mapfile -t packages < <(find release-assets/publish -type f | grep -E '[.](ipk|apk) | sort)
+          mapfile -t packages < <(find release-assets/publish -type f | grep -E '[.](ipk|apk)$' | sort)
           test "${#packages[@]}" -eq 10
           manager_count=0
           quickjs_count=0
           for package in "${packages[@]}"; do
             case "$package" in
               *luci-app-yt-dlp-manager*)
-                # OpenWrt IPK filenames use 0.2.0-17; APK metadata may use 0.2.0-r17.
                 case "$package" in *0.2.0-17*|*0.2.0-r17*) ;; *) echo "Unexpected manager package version: $package"; exit 1 ;; esac
                 manager_count=$((manager_count + 1))
                 ;;
@@ -86,8 +82,9 @@ jobs:
           - Completed media files remain untouched in the configured storage directory and are accessed through Samba4/WebDAV.
           - Preserves R16 live task-log refresh and downloader behavior.
 
-          Includes native IPK/APK packages and target-specific QuickJS runtime packages for all five validated SDK targets. See the repository's R17 release scope for acceptance details.
+          Includes native IPK/APK packages and target-specific QuickJS runtime packages for all five validated SDK targets. Each asset name includes its target to prevent collisions. See the repository's R17 release scope for acceptance details.
           EOF
+
       - name: Remove previous R17 assets before replacing them
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -97,7 +94,8 @@ jobs:
               gh release delete-asset v0.2.0-r17 "$asset" --repo "$GITHUB_REPOSITORY" --yes
             done < <(gh release view v0.2.0-r17 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           fi
-      - name: Publish R17 release and upload verified packages
+
+      - name: Publish R17 release and upload all target packages
         uses: softprops/action-gh-release@v2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -111,6 +109,7 @@ jobs:
             release-assets/publish/SHA256SUMS
           fail_on_unmatched_files: true
           overwrite_files: true
+
       - name: Remove superseded R16 release and tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -120,49 +119,3 @@ jobs:
           else
             gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/v0.2.0-r16" || true
           fi
-
- | sort)
-          test "${#packages[@]}" -eq 10
-          manager_count=0
-          quickjs_count=0
-          for package in "${packages[@]}"; do
-            case "$package" in
-              *luci-app-yt-dlp-manager*)
-                # OpenWrt IPK filenames use 0.2.0-17; APK metadata may use 0.2.0-r17.
-                case "$package" in *0.2.0-17*|*0.2.0-r17*) ;; *) echo "Unexpected manager package version: $package"; exit 1 ;; esac
-                manager_count=$((manager_count + 1))
-                ;;
-              *qjs-runtime*) quickjs_count=$((quickjs_count + 1)) ;;
-              *) echo "Unexpected release asset: $package"; exit 1 ;;
-            esac
-          done
-          test "$manager_count" -eq 5
-          test "$quickjs_count" -eq 5
-          sha256sum "${packages[@]}" > release-assets/SHA256SUMS
-          cat > "$RUNNER_TEMP/release-notes.md" <<'EOF'
-          ## yt-dlp Manager 0.2.0-r17
-
-          Formal release following successful R17 five-target matrix validation.
-
-          - Removes the LuCI downloaded-file browser, file deletion controls, and file-list polling.
-          - Keeps LuCI focused on download tasks: creation, live progress, speed, ETA, cancellation, task logs, and task-record management.
-          - Completed media files remain untouched in the configured storage directory and are accessed through Samba4/WebDAV.
-          - Preserves R16 live task-log refresh and downloader behavior.
-
-          Includes native IPK/APK packages and target-specific QuickJS runtime packages for all five validated SDK targets. See the repository's R17 release scope for acceptance details.
-          EOF
-      - name: Publish R17 release and upload verified packages
-        uses: softprops/action-gh-release@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          tag_name: v0.2.0-r17
-          target_commitish: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
-          name: yt-dlp Manager 0.2.0-r17
-          body_path: ${{ runner.temp }}/release-notes.md
-          files: |
-            release-assets/**/*.ipk
-            release-assets/**/*.apk
-            release-assets/SHA256SUMS
-          fail_on_unmatched_files: true
-          overwrite_files: true
-

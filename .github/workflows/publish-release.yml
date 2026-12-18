@@ -78,8 +78,7 @@ jobs:
 
           Includes native IPK/APK packages and target-specific QuickJS runtime packages for all five validated SDK targets. See the repository's R16 release scope for acceptance details.
           EOF
-          if gh release view v0.2.0-r16 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.2.0-r16 "${packages[@]}" release-assets/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create v0.2.0-r16 "${packages[@]}" release-assets/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$MERGE_SHA" --title "yt-dlp Manager 0.2.0-r16" --notes-file "$RUNNER_TEMP/release-notes.md"
+          if ! gh release view v0.2.0-r16 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create v0.2.0-r16 --repo "$GITHUB_REPOSITORY" --target "$MERGE_SHA" --title "yt-dlp Manager 0.2.0-r16" --notes-file "$RUNNER_TEMP/release-notes.md"
           fi
+          gh release upload v0.2.0-r16 "${packages[@]}" release-assets/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber

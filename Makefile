@@ -5,8 +5,8 @@ LUCI_DEPENDS:=+luci-base +rpcd +python3-light +python3-sqlite3 +python3-urllib +
 LUCI_PKGARCH:=all
 PKG_NAME:=luci-app-yt-dlp-manager
 PKG_VERSION:=0.2.0
-# R15: separate the WebDAV URI alias from the filesystem download path.
-PKG_RELEASE:=15
+# R16: restore reliable live task-log refresh and terminal log draining.
+PKG_RELEASE:=16
 
 include $(INCLUDE_DIR)/package.mk
 

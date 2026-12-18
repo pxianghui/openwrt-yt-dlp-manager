@@ -313,8 +313,25 @@ class WorkerRunIntegrationTests(unittest.TestCase):
         validate_dir.return_value = self.download_dir
         disk_usage.return_value = SimpleNamespace(free=2 * 1024 * 1024 * 1024)
 
-        worker.run(self.task_id)
+        events = []
+        original_append_log = worker.append_log
+        original_update_task = worker.update_task
 
+        def track_append_log(path, line):
+            original_append_log(path, line)
+            if line == "下载完成":
+                events.append(("log", line))
+
+        def track_update_task(task_id, **values):
+            if values.get("status") in ("completed", "failed", "cancelled"):
+                events.append(("terminal", values["status"]))
+            return original_update_task(task_id, **values)
+
+        with patch.object(worker, "append_log", side_effect=track_append_log), \\
+                patch.object(worker, "update_task", side_effect=track_update_task):
+            worker.run(self.task_id)
+
+        self.assertEqual(events, [("log", "下载完成"), ("terminal", "completed")])
         with connect_db() as db:
             task = db.execute("SELECT * FROM tasks WHERE id=?", (self.task_id,)).fetchone()
         self.assertEqual(task["status"], "completed")

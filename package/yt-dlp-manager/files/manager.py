@@ -6,12 +6,14 @@ import socket
 import subprocess
 import sys
 import time
+import threading
 import uuid
 
 from common import (
     TERMINAL, connect_db, get_config, has_storage_mount, list_files, process_alive,
-    row_dict, task_log_path, task_summary, update_task, validate_download_dir,
-    validate_proxy, validate_task, worker_matches
+    require_storage_ready, row_dict, storage_status, task_log_path, task_summary,
+    update_task, validate_download_dir, validate_proxy, validate_task, validate_webdav_path,
+    webdav_directory_url, webdav_status, worker_matches
 )
 
 SOCKET_PATH = os.environ.get("YTDLPM_SOCKET", "/var/run/yt-dlp-manager.sock")
@@ -22,30 +24,138 @@ def response_error(message):
     return {"error": str(message)}
 
 
-_VERSION_CACHE = {"checked": 0, "yt_dlp": None, "ffmpeg": None}
+_VERSION_CACHE = {
+    "checked": 0,
+    "refreshing": False,
+    "yt_dlp": None,
+    "ffmpeg": None,
+    "ffprobe": None,
+    "quickjs": None,
+    "requests": None,
+    "urllib3": None
+}
+_VERSION_CACHE_LOCK = threading.Lock()
+_VERSION_CACHE_TTL = 600
+def _module_status(module):
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", "import " + module + "; print(getattr(" + module + ", '__version__', '已安装'))"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=5, check=False
+        )
+        return {"installed": result.returncode == 0,
+                "version": result.stdout.strip()[:80] if result.returncode == 0 else ""}
+    except (OSError, subprocess.SubprocessError):
+        return {"installed": False, "version": ""}
+
+
+def _cookie_status():
+    state = os.environ.get("YTDLPM_STATE_DIR", "/etc/yt-dlp-manager")
+    for name in ("cookies.txt", "youtube-cookies.txt"):
+        path = os.path.join(state, name)
+        if not os.path.lexists(path):
+            continue
+        if os.path.islink(path):
+            return {"configured": True, "safe": False, "file": name, "reason": "不能使用符号链接"}
+        try:
+            info = os.stat(path, follow_symlinks=False)
+            safe = os.path.isfile(path) and (info.st_mode & 0o077) == 0 and 0 < info.st_size <= 4 * 1024 * 1024 and (os.geteuid() != 0 or info.st_uid == 0)
+            return {"configured": True, "safe": safe, "file": name,
+                    "reason": "" if safe else "文件权限、类型或大小不符合安全要求"}
+        except OSError:
+            return {"configured": True, "safe": False, "file": name, "reason": "无法读取 Cookie 文件"}
+    return {"configured": False, "safe": False, "file": "", "reason": ""}
+
+
+def _refresh_version_cache():
+    """Probe optional tools in a background thread so a status RPC never blocks on startup."""
+    from common import executable_version
+    import shutil
+
+    try:
+        values = {
+            "yt_dlp": executable_version("yt-dlp", ["--version"]),
+            "ffmpeg": executable_version("ffmpeg", ["-version"]),
+            "ffprobe": executable_version("ffprobe", ["-version"]),
+            "quickjs": {"installed": bool(shutil.which("qjs")), "version": ""},
+            "requests": _module_status("requests"),
+            "urllib3": _module_status("urllib3")
+        }
+    except Exception:
+        values = {
+            "yt_dlp": {"installed": False, "version": ""},
+            "ffmpeg": {"installed": False, "version": ""},
+            "ffprobe": {"installed": False, "version": ""},
+            "quickjs": {"installed": False, "version": ""},
+            "requests": {"installed": False, "version": ""},
+            "urllib3": {"installed": False, "version": ""}
+        }
+    with _VERSION_CACHE_LOCK:
+        _VERSION_CACHE.update(values)
+        _VERSION_CACHE["checked"] = time.monotonic()
+        _VERSION_CACHE["refreshing"] = False
+
+
+def _schedule_version_refresh():
+    now = time.monotonic()
+    with _VERSION_CACHE_LOCK:
+        if _VERSION_CACHE["refreshing"]:
+            return True
+        if _VERSION_CACHE["checked"] and now - _VERSION_CACHE["checked"] <= _VERSION_CACHE_TTL:
+            return False
+        _VERSION_CACHE["refreshing"] = True
+    try:
+        thread = threading.Thread(target=_refresh_version_cache, name="yt-dlp-version-check", daemon=True)
+        thread.start()
+    except RuntimeError:
+        with _VERSION_CACHE_LOCK:
+            _VERSION_CACHE["refreshing"] = False
+        return False
+    return True
 
 
 def api_status():
-    from common import executable_version
-    now = time.monotonic()
-    if now - _VERSION_CACHE["checked"] > 60 or _VERSION_CACHE["yt_dlp"] is None:
-        _VERSION_CACHE["yt_dlp"] = executable_version("yt-dlp", ["--version"])
-        _VERSION_CACHE["ffmpeg"] = executable_version("ffmpeg", ["-version"])
-        _VERSION_CACHE["checked"] = now
-    yt = _VERSION_CACHE["yt_dlp"]
-    ff = _VERSION_CACHE["ffmpeg"]
+    _schedule_version_refresh()
+    with _VERSION_CACHE_LOCK:
+        versions = {key: _VERSION_CACHE[key] for key in
+                    ("yt_dlp", "ffmpeg", "ffprobe", "quickjs", "requests", "urllib3")}
+        version_checking = _VERSION_CACHE["refreshing"]
     with connect_db() as db:
         counts = {status: 0 for status in ("queued", "running", "completed", "failed", "cancelled")}
         for row in db.execute("SELECT status, COUNT(*) AS count FROM tasks GROUP BY status"):
             counts[row["status"]] = row["count"]
-    return {"ok": True, "yt_dlp": yt, "ffmpeg": ff, "counts": counts}
+    config = get_config()
+    return {
+        "ok": True,
+        **versions,
+        "version_checking": version_checking,
+        "cookies": _cookie_status(),
+        "storage": storage_status(config.get("download_dir"), probe_write=False),
+        "webdav": webdav_status(config),
+        "counts": counts
+    }
 
 
 def api_list(params):
     limit = max(1, min(int(params.get("limit", 50)), 200))
     with connect_db() as db:
         rows = db.execute("SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
-    return {"tasks": [task_summary(row) for row in rows]}
+
+    config = get_config()
+    has_completed = any(row["status"] == "completed" for row in rows)
+    # Avoid a network PROPFIND on the two-second task-list poll when there
+    # are no completed tasks. Compute the shared collection URL only once.
+    dav = webdav_status(config) if has_completed else {"ready": False, "base_url": ""}
+    download_dir_url = webdav_directory_url(config=config, status=dav) if has_completed else ""
+    tasks = []
+    for row in rows:
+        task = task_summary(row)
+        # Completed task clicks always open the shared download directory.
+        # Do not gate this on the task's final filename or per-file URL.
+        task["download_dir_url"] = download_dir_url if row["status"] == "completed" else ""
+        tasks.append(task)
+
+    return {"tasks": tasks}
 
 
 def api_get(params):
@@ -58,15 +168,19 @@ def api_get(params):
 
 
 def api_files(params):
-    return {"files": list_files(params.get("limit", 200))}
+    config = get_config()
+    # Listing is a read-only operation. Do not create/delete a disk probe on every UI refresh.
+    return {"files": list_files(params.get("limit", 200), config=config),
+            "storage": storage_status(config.get("download_dir"), probe_write=False)}
 
 
 def api_delete_file(params):
     name = params.get("name", "")
     if (not isinstance(name, str) or not name or len(name) > 255 or
-            name in (".", "..") or "/" in name or "\\" in name or
+            name in (".", "..") or name.startswith(".") or "/" in name or "\\" in name or
+            name.endswith((".part", ".ytdl")) or ".part-Frag" in name or
             any(ord(ch) < 32 or ord(ch) == 127 for ch in name)):
-        raise ValueError("文件名无效")
+        raise ValueError("文件名无效或属于下载中的临时文件")
     root = validate_download_dir(get_config().get("download_dir"))
     if not os.path.isdir(root) or os.path.islink(root) or os.path.realpath(root) != root:
         raise ValueError("下载目录不存在或不是安全目录")
@@ -77,33 +191,65 @@ def api_delete_file(params):
         raise ValueError("只允许删除下载目录中的普通文件")
     if os.path.commonpath([root, target]) != root:
         raise ValueError("文件路径超出下载目录")
+    with connect_db() as db:
+        active = db.execute("SELECT filename FROM tasks WHERE status IN ('queued','running') AND filename != ''").fetchall()
+    if any(os.path.basename(row["filename"]) == name for row in active):
+        raise ValueError("文件仍属于活动下载任务，暂时不能删除")
     os.unlink(target)
     return {"ok": True}
 
 
 def api_logs(params):
-    path = task_log_path(params.get("id", ""))
+    task_id = params.get("id", "")
+    path = task_log_path(task_id)
     try:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            lines = handle.readlines()[-200:]
-        text = "".join(lines)
-        return {"logs": text[-65536:]}
+        offset = int(params.get("offset", 0))
+    except (TypeError, ValueError):
+        raise ValueError("日志偏移量无效")
+    if offset < 0:
+        raise ValueError("日志偏移量不能为负数")
+    try:
+        with open(path, "rb") as handle:
+            size = os.fstat(handle.fileno()).st_size
+            reset = offset > size
+            if reset:
+                offset = 0
+            handle.seek(offset)
+            chunk = handle.read(65536)
+            next_offset = handle.tell()
     except FileNotFoundError:
-        return {"logs": ""}
+        size, reset, chunk, next_offset = 0, False, b"", 0
+    with connect_db() as db:
+        row = db.execute("SELECT status FROM tasks WHERE id=?", (task_id,)).fetchone()
+    if row is None:
+        raise ValueError("任务不存在")
+    return {
+        "logs": chunk.decode("utf-8", errors="replace"),
+        "next_offset": next_offset,
+        "size": size,
+        "reset": reset,
+        "terminal": row["status"] in TERMINAL,
+        "status": row["status"],
+        "updated_at": int(time.time())
+    }
 
 
 def api_settings():
     config = get_config()
     config["download_dir"] = validate_download_dir(config.get("download_dir"))
     config["max_concurrent"] = max(1, min(int(config.get("max_concurrent", 1)), 3))
+    config["fragment_concurrency"] = max(1, min(int(config.get("fragment_concurrency", 3)), 4))
+    config["webdav_port"] = int(config.get("webdav_port", 5000))
+    config["webdav_path"] = config.get("webdav_path", "")
     config["proxy"] = config.get("proxy", "")
-    return {"settings": config}
+    return {"settings": config, "storage": storage_status(config["download_dir"], probe_write=False),
+            "webdav": webdav_status(config)}
 
 
 def api_add(params):
     values = validate_task(params)
     config = get_config()
-    values["url"] = values["url"]
+    require_storage_ready(config.get("download_dir"))
     now = int(time.time())
     task_id = str(uuid.uuid4())
     with connect_db() as db:
@@ -178,14 +324,34 @@ def api_update_settings(params):
         try:
             value = int(params["max_concurrent"])
         except (TypeError, ValueError):
-            raise ValueError("并发数必须是整数")
+            raise ValueError("并发任务数必须是整数")
         if value < 1 or value > 3:
-            raise ValueError("并发数只能设置为 1 到 3")
+            raise ValueError("并发任务数只能设置为 1 到 3")
         new_values["max_concurrent"] = str(value)
+    if "fragment_concurrency" in params:
+        try:
+            value = int(params["fragment_concurrency"])
+        except (TypeError, ValueError):
+            raise ValueError("分片并发数必须是整数")
+        if value < 1 or value > 4:
+            raise ValueError("分片并发数只能设置为 1 到 4")
+        new_values["fragment_concurrency"] = str(value)
     if "proxy" in params:
         new_values["proxy"] = validate_proxy(params["proxy"])
+    if "webdav_port" in params:
+        try:
+            port = int(params["webdav_port"])
+        except (TypeError, ValueError):
+            raise ValueError("WebDAV 端口必须是整数")
+        if port < 1 or port > 65535:
+            raise ValueError("WebDAV 端口必须是 1 到 65535")
+        new_values["webdav_port"] = str(port)
+    if "webdav_path" in params:
+        new_values["webdav_path"] = validate_webdav_path(params["webdav_path"])
     if not new_values:
         raise ValueError("没有需要更新的设置")
+    target_dir = new_values.get("download_dir", current.get("download_dir"))
+    require_storage_ready(target_dir)
     for key, value in new_values.items():
         result = subprocess.run(["uci", "set", "yt-dlp-manager.main." + key + "=" + str(value)],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,

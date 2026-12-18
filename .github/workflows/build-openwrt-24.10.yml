@@ -10,7 +10,19 @@ on:
       - 'root/**'
       - 'htdocs/**'
       - '.github/workflows/build-openwrt-24.10.yml'
+  pull_request:
+    branches: [main, r8-development]
+    paths:
+      - 'Makefile'
+      - 'package/**'
+      - 'root/**'
+      - 'htdocs/**'
+      - '.github/workflows/build-openwrt-24.10.yml'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -20,7 +32,7 @@ jobs:
     name: Build LuCI IPK for aarch64_cortex-a53 (24.10 ABI baseline)
     runs-on: ubuntu-24.04
     steps:
-      - name: Check out source
+      - name: Check out R16 source
         uses: actions/checkout@v4
 
       - name: Install SDK host dependencies
@@ -37,8 +49,8 @@ jobs:
 
       - name: Download and verify OpenWrt SDK
         run: |
-          SDK_URL="https://downloads.openwrt.org/releases/24.10.5/targets/qualcommax/ipq807x/openwrt-sdk-24.10.5-qualcommax-ipq807x_gcc-13.3.0_musl.Linux-x86_64.tar.zst"
-          SDK_SHA256="c224e2ae4c4d4cb2377bd44ec51d409c5324f484e2057e18f0ff4a26f6987664"
+          SDK_URL="https://downloads.openwrt.org/releases/24.10.6/targets/qualcommax/ipq807x/openwrt-sdk-24.10.6-qualcommax-ipq807x_gcc-13.3.0_musl.Linux-x86_64.tar.zst"
+          SDK_SHA256="6761c62c41083b313639feb78ccf1ee0284a4678c87bcf7a62eeb2c787552680"
           curl -fL --retry 3 "$SDK_URL" -o /tmp/openwrt-sdk.tar.zst
           echo "$SDK_SHA256  /tmp/openwrt-sdk.tar.zst" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/openwrt-sdk"
@@ -68,6 +80,30 @@ jobs:
           find bin/packages -type f \( -name 'luci-app-yt-dlp-manager_*.ipk' -o -name 'qjs-runtime_*.ipk' \) -print -exec sha256sum {} +
           test -n "$(find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' -print -quit)"
           test -n "$(find bin/packages -type f -name 'qjs-runtime_*.ipk' -print -quit)"
+
+      - name: Verify exactly two IPKs and their architecture/dependencies
+        working-directory: ${{ runner.temp }}/openwrt-sdk
+        run: |
+          APP_COUNT="$(find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' | wc -l)"
+          QJS_COUNT="$(find bin/packages -type f -name 'qjs-runtime_*.ipk' | wc -l)"
+          test "$APP_COUNT" -eq 1
+          test "$QJS_COUNT" -eq 1
+          APP_IPK="$(find bin/packages -type f -name 'luci-app-yt-dlp-manager_*.ipk' -print -quit)"
+          QJS_IPK="$(find bin/packages -type f -name 'qjs-runtime_*.ipk' -print -quit)"
+          TMP="$(mktemp -d)"
+          mkdir -p "$TMP/app" "$TMP/qjs"
+          tar -xzf "$APP_IPK" -C "$TMP/app"
+          tar -xzf "$QJS_IPK" -C "$TMP/qjs"
+          tar -xOzf "$TMP/app/control.tar.gz" ./control > "$TMP/app.control"
+          tar -xOzf "$TMP/qjs/control.tar.gz" ./control > "$TMP/qjs.control"
+          grep -Fx 'Architecture: all' "$TMP/app.control"
+          grep -Fx 'Version: 0.2.0-r16' "$TMP/app.control"
+          grep -F 'python3-requests' "$TMP/app.control"
+          grep -F 'python3-urllib3' "$TMP/app.control"
+          grep -Fx 'Architecture: aarch64_cortex-a53' "$TMP/qjs.control"
+          grep -Fx 'Version: 2026.06.04-r1' "$TMP/qjs.control"
+          grep -F 'libatomic' "$TMP/qjs.control"
+          echo "Verified exactly two IPKs: architecture-independent LuCI app + target-specific QuickJS runtime."
 
       - name: Verify packaged post-install script
         working-directory: ${{ runner.temp }}/openwrt-sdk

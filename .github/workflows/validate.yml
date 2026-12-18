@@ -4,7 +4,19 @@ on:
   push:
     branches: [main]
   pull_request:
+    paths:
+      - 'Makefile'
+      - 'package/**'
+      - 'root/**'
+      - 'htdocs/**'
+      - '.github/workflows/validate.yml'
+      - '.github/workflows/build-openwrt-24.10.yml'
+      - '.github/workflows/publish-release.yml'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -31,3 +43,19 @@ jobs:
       - name: Validate LuCI JavaScript module syntax
         run: |
           node -e "const fs=require('fs'); const s=fs.readFileSync('htdocs/luci-static/resources/view/yt-dlp-manager/overview.js','utf8').replace(/^'use strict';\\s*'require view';/,''); new Function(s);"
+      - name: Validate live task-log polling contract
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+          const source = fs.readFileSync('htdocs/luci-static/resources/view/yt-dlp-manager/overview.js', 'utf8');
+          const start = source.indexOf('function openTaskLogs(task)');
+          const end = source.indexOf('function renderTasks', start);
+          if (start < 0 || end < 0)
+            throw new Error('Task log dialog implementation was not found');
+          const logs = source.slice(start, end);
+          for (const token of ['function scheduleNext(delay)', 'setTimeout(', 'requestPending', 'terminalEmptyReads', 'result.next_offset', 'result.size'])
+            if (!logs.includes(token))
+              throw new Error('Task log refresh is missing required behavior: ' + token);
+          if (logs.includes('poll.add(') || logs.includes('poll.remove('))
+            throw new Error('Task log refresh must not depend on LuCI shared poll scheduler');
+          NODE

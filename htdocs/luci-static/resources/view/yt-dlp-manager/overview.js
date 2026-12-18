@@ -11,6 +11,24 @@ var callStatus = rpc.declare({
 	expect: { '': {} }
 });
 
+var callServiceStatus = rpc.declare({
+	object: 'ytdlp',
+	method: 'service_status',
+	expect: { '': {} }
+});
+
+var callServiceStart = rpc.declare({
+	object: 'ytdlp',
+	method: 'service_start',
+	expect: { '': {} }
+});
+
+var callServiceStop = rpc.declare({
+	object: 'ytdlp',
+	method: 'service_stop',
+	expect: { '': {} }
+});
+
 var callList = rpc.declare({
 	object: 'ytdlp',
 	method: 'list',
@@ -62,14 +80,14 @@ var callDeleteFile = rpc.declare({
 var callLogs = rpc.declare({
 	object: 'ytdlp',
 	method: 'logs',
-	params: [ 'id' ],
+	params: [ 'id', 'offset' ],
 	expect: { '': {} }
 });
 
 var callUpdateSettings = rpc.declare({
 	object: 'ytdlp',
 	method: 'update_settings',
-	params: [ 'download_dir', 'max_concurrent', 'proxy' ],
+	params: [ 'download_dir', 'max_concurrent', 'fragment_concurrency', 'webdav_port', 'webdav_path', 'proxy' ],
 	expect: { '': {} }
 });
 
@@ -82,6 +100,32 @@ function formatBytes(value) {
 	if (n < 1073741824)
 		return (n / 1048576).toFixed(1) + ' MB';
 	return (n / 1073741824).toFixed(2) + ' GB';
+}
+
+function formatSpeed(value) {
+	var n = Number(value);
+	if (!isFinite(n) || n <= 0)
+		return _('计算中');
+	if (n >= 1048576)
+		return (n / 1048576).toFixed(2) + ' MB/s';
+	if (n >= 1024)
+		return (n / 1024).toFixed(1) + ' KB/s';
+	return n.toFixed(0) + ' B/s';
+}
+
+function formatEta(value) {
+	var n = Number(value);
+	if (!isFinite(n) || n < 0)
+		return _('未知');
+	n = Math.round(n);
+	var hours = Math.floor(n / 3600);
+	var minutes = Math.floor((n % 3600) / 60);
+	var seconds = n % 60;
+	if (hours > 0)
+		return hours + _('小时') + minutes + _('分');
+	if (minutes > 0)
+		return minutes + _('分') + seconds + _('秒');
+	return seconds + _('秒');
 }
 
 function statusLabel(status) {
@@ -106,7 +150,14 @@ return view.extend({
 			callList(100),
 			callFiles(200),
 			callSettings()
-		]);
+		]).catch(function(err) {
+			return [
+				{ error: err.message || String(err) },
+				{ tasks: [] },
+				{ files: [] },
+				{ settings: {} }
+			];
+		});
 	},
 
 	render: function(data) {
@@ -203,6 +254,13 @@ return view.extend({
 				])
 			]),
 			E('div', { 'class': 'cbi-section' }, [
+				E('h3', {}, _('主服务控制')),
+				E('div', { 'id': 'yt-dlp-service-controls', 'style': 'margin-bottom:1em' }, [
+					E('span', { 'id': 'yt-dlp-service-state', 'style': 'margin-right:1em' }, _('正在检测服务状态…')),
+					E('button', { 'id': 'yt-dlp-service-start', 'class': 'cbi-button cbi-button-action' }, _('启动服务')),
+					' ',
+					E('button', { 'id': 'yt-dlp-service-stop', 'class': 'cbi-button cbi-button-negative' }, _('停止服务'))
+				]),
 				E('h3', {}, _('服务设置')),
 				E('form', { 'id': 'yt-dlp-settings-form' }, [
 					E('div', { 'class': 'cbi-value' }, [
@@ -217,6 +275,30 @@ return view.extend({
 						])
 					]),
 					E('div', { 'class': 'cbi-value' }, [
+						E('label', { 'class': 'cbi-value-title', 'for': 'yt-dlp-webdav-port' }, _('WebDAV 服务端口')),
+						E('div', { 'class': 'cbi-value-field' }, [
+							E('input', {
+								'type': 'number', 'id': 'yt-dlp-webdav-port', 'name': 'webdav_port',
+								'class': 'cbi-input-text', 'min': '1', 'max': '65535', 'step': '1',
+								'style': 'width:12em',
+								'value': String((settingsData.settings || {}).webdav_port || 5000)
+							}),
+							E('div', { 'class': 'cbi-value-description' }, _('此端口用于 WebDAV 服务；URI 路径与路由器文件系统路径分开设置。'))
+						])
+					]),
+					E('div', { 'class': 'cbi-value' }, [
+						E('label', { 'class': 'cbi-value-title', 'for': 'yt-dlp-webdav-path' }, _('WebDAV 目录访问路径')),
+						E('div', { 'class': 'cbi-value-field' }, [
+							E('input', {
+								'type': 'text', 'id': 'yt-dlp-webdav-path', 'name': 'webdav_path',
+								'class': 'cbi-input-text', 'style': 'width:100%',
+								'placeholder': '/yt-dlp/',
+								'value': (settingsData.settings || {}).webdav_path || ''
+							}),
+							E('div', { 'class': 'cbi-value-description' }, _('填写 WebDAV 实际公开的目录 URI，例如 /yt-dlp/。留空时自动使用下载目录的最后一级名称；这不是 /mnt/... 形式的磁盘路径。'))
+						])
+					]),
+					E('div', { 'class': 'cbi-value' }, [
 						E('label', { 'class': 'cbi-value-title', 'for': 'yt-dlp-concurrency' }, _('最大并发任务数')),
 						E('div', { 'class': 'cbi-value-field' }, [
 							E('select', { 'id': 'yt-dlp-concurrency', 'name': 'max_concurrent', 'class': 'cbi-input-select' }, [
@@ -225,9 +307,18 @@ return view.extend({
 						])
 					]),
 					E('div', { 'class': 'cbi-value' }, [
-						E('label', { 'class': 'cbi-value-title' }, _('YouTube Cookies')),
+						E('label', { 'class': 'cbi-value-title', 'for': 'yt-dlp-fragment-concurrency' }, _('最大分片并发数')),
 						E('div', { 'class': 'cbi-value-field' }, [
-							E('div', { 'class': 'cbi-value-description' }, _('可选：通过 WinSCP 将 Netscape 格式文件上传为 /etc/yt-dlp-manager/youtube-cookies.txt，并在路由器执行 chmod 600。Cookie 是账号凭据，请勿分享。下载任务会自动使用该文件。'))
+							E('select', { 'id': 'yt-dlp-fragment-concurrency', 'name': 'fragment_concurrency', 'class': 'cbi-input-select' }, [
+								option('1', '1'), option('2', '2'), option('3', '3'), option('4', '4')
+							]),
+							E('div', { 'class': 'cbi-value-description' }, _('控制同一个 HLS/DASH 任务同时下载的分片数，与并发任务数不同。建议先使用 3。'))
+						])
+					]),
+					E('div', { 'class': 'cbi-value' }, [
+						E('label', { 'class': 'cbi-value-title' }, _('网站 Cookies')),
+						E('div', { 'class': 'cbi-value-field' }, [
+							E('div', { 'class': 'cbi-value-description' }, _('可选：通过 WinSCP 将 Netscape 格式 Cookie 文件上传为 /etc/yt-dlp-manager/cookies.txt，并执行 chmod 600。兼容旧文件 youtube-cookies.txt。文件可能包含多个网站的登录凭据，请勿分享或提交到 GitHub。'))
 						])
 					]),
 					E('div', { 'class': 'cbi-value' }, [
@@ -258,18 +349,151 @@ return view.extend({
 		function renderStatus(value) {
 			var yt = value.yt_dlp || {};
 			var ff = value.ffmpeg || {};
+			var fp = value.ffprobe || {};
+			var qjs = value.quickjs || {};
+			var requests = value.requests || {};
+			var urllib3 = value.urllib3 || {};
+			var cookies = value.cookies || {};
+			var storage = value.storage || {};
+			var counts = value.counts || {};
+			var webdav = value.webdav || {};
+			var checking = !!value.version_checking;
+			var storageText = storage.ready ?
+				(_('已就绪：') + (storage.path || '') + '，剩余 ' + formatBytes(storage.free_bytes)) :
+				(_('未就绪：') + (storage.reason || _('请检查挂载目录')));
+			var cookieText = !cookies.configured ? _('未配置（可选）') :
+				(cookies.safe ? _('已配置，文件格式和权限正常（登录有效性未验证）') : _('已配置但不安全：') + (cookies.reason || ''));
+			var detectionText = checking ? _('检测中') : _('未检测到');
 			dom.content(statusNode, E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, _('运行环境')),
+				E('h3', {}, _('运行环境与存储状态')),
 				E('p', {}, [
-					_('yt-dlp：'), yt.installed ? _('已安装 ') + (yt.version || '') : _('未检测到'),
-					'　|　',
-					_('FFmpeg：'), ff.installed ? _('已安装') : _('未安装（仅音频提取需要）')
+					_('yt-dlp：'), yt.installed ? _('已安装 ') + (yt.version || '') : detectionText,
+					'　|　', _('QuickJS：'), qjs.installed ? _('可用') : (checking ? detectionText : _('未安装')),
+					'　|　', _('Requests：'), requests.installed ? (requests.version || _('已安装')) : detectionText
 				]),
-				E('p', {}, _('任务统计：排队 ') + ((value.counts || {}).queued || 0) +
-					_('，下载中 ') + ((value.counts || {}).running || 0) +
-					_('，完成 ') + ((value.counts || {}).completed || 0) +
-					_('，失败 ') + ((value.counts || {}).failed || 0))
+				E('p', {}, [
+					_('urllib3：'), urllib3.installed ? (urllib3.version || _('已安装')) : detectionText,
+					'　|　', _('FFmpeg：'), ff.installed ? _('已安装') : detectionText,
+					'　|　', _('ffprobe：'), fp.installed ? _('已安装') : detectionText
+				]),
+				E('p', {}, _('网站 Cookies：') + cookieText),
+				E('p', {}, _('下载存储：') + storageText),
+				E('p', {}, _('WebDAV：') + (webdav.ready ?
+					(webdav.base_url || '') : (webdav.reason || _('未配置或不可用')))),
+				E('p', {}, _('任务统计：排队 ') + (counts.queued || 0) +
+					_('，下载中 ') + (counts.running || 0) +
+					_('，完成 ') + (counts.completed || 0) +
+					_('，失败 ') + (counts.failed || 0)),
+				E('p', { 'class': 'cbi-value-description' }, _('说明：FFmpeg/ffprobe 可用于合并分离的音视频流、音频提取及部分 HLS 场景；未安装时，某些网站只能下载同时包含音视频的合并格式。'))
 			]));
+		}
+
+		function openTaskLogs(task) {
+			var pre = E('pre', {
+				'style': 'white-space:pre-wrap;max-height:60vh;overflow:auto;word-break:break-word'
+			});
+			var state = E('p', { 'style': 'opacity:.75' }, _('正在读取日志…'));
+			var offset = 0;
+			var stopped = false;
+			var requestPending = false;
+			var timer = null;
+			var terminalEmptyReads = 0;
+
+			function stopPolling() {
+				if (stopped)
+					return;
+				stopped = true;
+				if (timer !== null) {
+					clearTimeout(timer);
+					timer = null;
+				}
+			}
+
+			function scheduleNext(delay) {
+				if (stopped || timer !== null)
+					return;
+				timer = setTimeout(function() {
+					timer = null;
+					if (!document.body.contains(pre)) {
+						stopPolling();
+						return;
+					}
+					fetchNext();
+				}, delay);
+			}
+
+			function fetchNext() {
+				if (stopped || requestPending)
+					return;
+				requestPending = true;
+				return callLogs(task.id, offset).then(function(result) {
+					if (result.error) {
+						state.textContent = _('读取日志失败：') + result.error;
+						scheduleNext(3000);
+						return;
+					}
+
+					if (result.reset) {
+						pre.textContent = '';
+						offset = 0;
+						terminalEmptyReads = 0;
+					}
+
+					var follow = (pre.scrollHeight - pre.scrollTop - pre.clientHeight) < 40;
+					if (result.logs) {
+						pre.appendChild(document.createTextNode(result.logs));
+						terminalEmptyReads = 0;
+					}
+
+					var nextOffset = Number(result.next_offset);
+					if (isFinite(nextOffset) && nextOffset >= 0)
+						offset = nextOffset;
+
+					if (follow)
+						pre.scrollTop = pre.scrollHeight;
+
+					var terminal = !!result.terminal;
+					var size = Number(result.size);
+					var caughtUp = !isFinite(size) || offset >= size;
+					if (terminal && caughtUp && !result.logs) {
+						terminalEmptyReads++;
+					}
+					else {
+						terminalEmptyReads = 0;
+					}
+
+					if (terminal && caughtUp && terminalEmptyReads >= 2) {
+						state.textContent = _('任务已结束') + ' · ' +
+							new Date((result.updated_at || Math.floor(Date.now() / 1000)) * 1000).toLocaleTimeString();
+						stopPolling();
+						return;
+					}
+
+					state.textContent = (terminal ? _('任务已结束，正在读取剩余日志…') : _('实时更新中')) +
+						' · ' + new Date((result.updated_at || Math.floor(Date.now() / 1000)) * 1000).toLocaleTimeString();
+					scheduleNext(terminal ? 500 : 2000);
+				}).catch(function(err) {
+					state.textContent = _('日志更新失败：') + (err.message || err);
+					scheduleNext(3000);
+				}).finally(function() {
+					requestPending = false;
+				});
+			}
+
+			ui.showModal(_('任务日志'), [
+				state,
+				pre,
+				E('div', { 'class': 'right' }, [
+					E('button', {
+						'class': 'cbi-button',
+						'click': function() {
+							stopPolling();
+							ui.hideModal();
+						}
+					}, _('关闭'))
+				])
+			]);
+			fetchNext();
 		}
 
 		function renderTasks(items) {
@@ -280,10 +504,11 @@ return view.extend({
 				var progressText = percent.toFixed(1) + '%';
 				if (task.total_bytes)
 					progressText += ' (' + formatBytes(task.downloaded_bytes) + ' / ' + formatBytes(task.total_bytes) + ')';
-				if (task.speed)
-					progressText += ' · ' + task.speed;
-				if (task.eta)
-					progressText += ' · ETA ' + task.eta;
+				if (task.status === 'running') {
+					progressText += ' · ' + _('速度 ') + formatSpeed(task.speed);
+					if (task.eta !== '' && task.eta != null)
+						progressText += ' · ' + _('剩余 ') + formatEta(task.eta);
+				}
 				var actions = [];
 				if (task.status === 'queued' || task.status === 'running') {
 					actions.push(E('button', {
@@ -292,6 +517,8 @@ return view.extend({
 							callCancel(task.id).then(function(result) {
 								setMessage(result.error || _('已发送取消请求'), !!result.error);
 								refresh();
+							}).catch(function(err) {
+								setMessage(err.message || String(err), true);
 							});
 						}
 					}, _('取消')));
@@ -303,6 +530,8 @@ return view.extend({
 							callRemove(task.id).then(function(result) {
 								setMessage(result.error || _('任务记录已删除'), !!result.error);
 								refresh();
+							}).catch(function(err) {
+								setMessage(err.message || String(err), true);
 							});
 						}
 					}, _('删除记录')));
@@ -311,21 +540,32 @@ return view.extend({
 					'class': 'cbi-button',
 					'style': 'margin-left:0.4em',
 					'click': function() {
-						callLogs(task.id).then(function(result) {
-							ui.showModal(_('任务日志'), [
-								E('pre', {
-									'style': 'white-space:pre-wrap;max-height:60vh;overflow:auto'
-								}, result.logs || _('暂无日志')),
-								E('div', { 'class': 'right' }, [
-									E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('关闭'))
-								])
-							]);
-						});
+						openTaskLogs(task);
 					}
 				}, _('日志')));
 				rows.push(E('tr', {}, [
 					E('td', {}, [
-						E('div', {}, info),
+						E('div', {}, (function() {
+							var completed = task.status === 'completed';
+							var link = {
+								'href': completed ? (task.download_dir_url || '#') : '#',
+								'target': completed && task.download_dir_url ? '_blank' : '_self',
+								'click': function(ev) {
+									if (completed) {
+										if (!task.download_dir_url) {
+											ev.preventDefault();
+											setMessage(_('下载任务已完成，但 WebDAV 下载目录当前不可用。请检查 WebDAV 服务、端口和下载目录挂载。'), true);
+										}
+										return;
+									}
+									ev.preventDefault();
+									openTaskLogs(task);
+								}
+							};
+							if (completed && task.download_dir_url)
+								link.rel = 'noopener noreferrer';
+							return E('a', link, info);
+						})()),
 						E('small', { 'style': 'word-break:break-all;opacity:.7' }, task.url || ''),
 						task.error ? E('div', { 'class': 'error' }, task.error) : ''
 					]),
@@ -357,6 +597,8 @@ return view.extend({
 							callDeleteFile(file.name).then(function(result) {
 								setMessage(result.error || _('文件已删除'), !!result.error);
 								refresh();
+							}).catch(function(err) {
+								setMessage(err.message || String(err), true);
 							});
 						}
 					}, _('删除')))
@@ -367,17 +609,60 @@ return view.extend({
 			dom.content(filesNode, rows);
 		}
 
-		function refresh() {
-			return Promise.all([ callStatus(), callList(100), callFiles(200) ]).then(function(result) {
-				if (result[0] && !result[0].error)
-					renderStatus(result[0]);
-				if (result[1] && !result[1].error)
-					renderTasks(result[1].tasks);
-				if (result[2] && !result[2].error)
-					renderFiles(result[2].files);
+		var statusRefreshPending = false;
+		var taskRefreshPending = false;
+		var fileRefreshPending = false;
+
+		function refreshStatus() {
+			if (statusRefreshPending)
+				return Promise.resolve();
+			statusRefreshPending = true;
+			return callStatus().then(function(result) {
+				if (result && !result.error)
+					renderStatus(result);
+				else if (result && result.error)
+					setMessage(_('读取运行状态失败：') + result.error, true);
 			}).catch(function(err) {
-				setMessage(_('无法连接下载服务：') + (err.message || err), true);
+				setMessage(_('读取运行状态失败：') + (err.message || err), true);
+			}).finally(function() {
+				statusRefreshPending = false;
 			});
+		}
+
+		function refreshTasks() {
+			if (taskRefreshPending)
+				return Promise.resolve();
+			taskRefreshPending = true;
+			return callList(100).then(function(result) {
+				if (result && !result.error)
+					renderTasks(result.tasks);
+				else if (result && result.error)
+					setMessage(_('读取任务列表失败：') + result.error, true);
+			}).catch(function(err) {
+				setMessage(_('读取任务列表失败：') + (err.message || err), true);
+			}).finally(function() {
+				taskRefreshPending = false;
+			});
+		}
+
+		function refreshFiles() {
+			if (fileRefreshPending)
+				return Promise.resolve();
+			fileRefreshPending = true;
+			return callFiles(200).then(function(result) {
+				if (result && !result.error)
+					renderFiles(result.files);
+				else if (result && result.error)
+					setMessage(_('读取文件列表失败：') + result.error, true);
+			}).catch(function(err) {
+				setMessage(_('读取文件列表失败：') + (err.message || err), true);
+			}).finally(function() {
+				fileRefreshPending = false;
+			});
+		}
+
+		function refresh() {
+			return Promise.all([refreshStatus(), refreshTasks(), refreshFiles()]);
 		}
 
 		var addForm = root.querySelector('#yt-dlp-add-form');
@@ -409,9 +694,53 @@ return view.extend({
 			});
 		});
 
+		var serviceStateNode = root.querySelector('#yt-dlp-service-state');
+		var serviceStartButton = root.querySelector('#yt-dlp-service-start');
+		var serviceStopButton = root.querySelector('#yt-dlp-service-stop');
+
+		function refreshServiceStatus() {
+			return callServiceStatus().then(function(result) {
+				var running = !!(result && result.running);
+				serviceStateNode.textContent = running ? _('主服务：运行中') : _('主服务：已停止');
+				serviceStartButton.disabled = running;
+				serviceStopButton.disabled = !running;
+			}).catch(function(err) {
+				serviceStateNode.textContent = _('主服务状态读取失败：') + (err.message || err);
+			});
+		}
+
+		function controlService(action) {
+			var button = action === 'start' ? serviceStartButton : serviceStopButton;
+			button.disabled = true;
+			var call = action === 'start' ? callServiceStart : callServiceStop;
+			call().then(function(result) {
+				if (result.error) {
+					setMessage(result.error, true);
+					return;
+				}
+				setMessage(action === 'start' ? _('主服务启动命令已执行') : _('主服务停止命令已执行'), false);
+				return refreshServiceStatus();
+			}).catch(function(err) {
+				setMessage(err.message || String(err), true);
+			}).finally(function() {
+				refreshServiceStatus();
+			});
+		}
+
+		serviceStartButton.addEventListener('click', function() {
+			controlService('start');
+		});
+		serviceStopButton.addEventListener('click', function() {
+			controlService('stop');
+		});
+		refreshServiceStatus();
+
 		var settingsForm = root.querySelector('#yt-dlp-settings-form');
 		var concurrency = settingsForm.elements.max_concurrent;
 		concurrency.value = String((settingsData.settings || {}).max_concurrent || 1);
+		settingsForm.elements.fragment_concurrency.value = String((settingsData.settings || {}).fragment_concurrency || 3);
+		settingsForm.elements.webdav_port.value = String((settingsData.settings || {}).webdav_port || 5000);
+		settingsForm.elements.webdav_path.value = (settingsData.settings || {}).webdav_path || '';
 		settingsForm.addEventListener('submit', function(ev) {
 			ev.preventDefault();
 			var fields = settingsForm.elements;
@@ -420,9 +749,23 @@ return view.extend({
 			callUpdateSettings(
 				fields.download_dir.value.trim(),
 				Number(fields.max_concurrent.value),
+				Number(fields.fragment_concurrency.value),
+				Number(fields.webdav_port.value),
+				fields.webdav_path.value.trim(),
 				fields.proxy.value.trim()
 			).then(function(result) {
-				setMessage(result.error || _('设置已保存'), !!result.error);
+				if (result.error) {
+					setMessage(result.error, true);
+					return;
+				}
+				var saved = result.settings || {};
+				fields.download_dir.value = saved.download_dir || fields.download_dir.value;
+				fields.max_concurrent.value = String(saved.max_concurrent || 1);
+				fields.fragment_concurrency.value = String(saved.fragment_concurrency || 3);
+				fields.webdav_port.value = String(saved.webdav_port || 5000);
+				fields.webdav_path.value = saved.webdav_path || '';
+				fields.proxy.value = saved.proxy || '';
+				setMessage(_('设置已保存并已从后台重新读取'), false);
 				refresh();
 			}).catch(function(err) {
 				setMessage(err.message || String(err), true);
@@ -434,15 +777,52 @@ return view.extend({
 		renderStatus(status);
 		renderTasks(taskData.tasks);
 		renderFiles(fileData.files);
+		if (status.error)
+			setMessage(_('页面已加载，但读取后台状态失败：') + status.error, true);
 
-		var pollFn = function() {
-			if (!document.getElementById('yt-dlp-manager-view')) {
-				poll.remove(pollFn);
-				return;
+		var viewWasMounted = false;
+		var taskPollFn, statusPollFn, filesPollFn;
+
+		function stopViewPolling() {
+			if (taskPollFn)
+				poll.remove(taskPollFn);
+			if (statusPollFn)
+				poll.remove(statusPollFn);
+			if (filesPollFn)
+				poll.remove(filesPollFn);
+		}
+
+		function viewIsActive() {
+			if (document.documentElement.contains(root)) {
+				viewWasMounted = true;
+				return true;
 			}
-			return refresh();
+
+			// LuCI may invoke the first poll tick before attaching the node returned
+			// by render(). Do not unregister during this initial mount window.
+			if (viewWasMounted)
+				stopViewPolling();
+
+			return false;
+		}
+
+		taskPollFn = function() {
+			return viewIsActive() ? refreshTasks() : undefined;
 		};
-		poll.add(pollFn, 5);
+		statusPollFn = function() {
+			return viewIsActive() ? Promise.all([refreshStatus(), refreshServiceStatus()]) : undefined;
+		};
+		filesPollFn = function() {
+			return viewIsActive() ? refreshFiles() : undefined;
+		};
+
+		// Active downloads: one small SQLite read every 2s. Device metrics and
+		// storage listing are deliberately slower to limit load on low-end routers.
+		poll.add(taskPollFn, 2);
+		poll.add(statusPollFn, 15);
+		poll.add(filesPollFn, 30);
+		if (!poll.active())
+			poll.start();
 
 		return root;
 	}

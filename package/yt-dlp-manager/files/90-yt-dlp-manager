@@ -1,7 +1,8 @@
 #!/bin/sh
 
+# Legacy helper retained for downstream build scripts. It may initialize only
+# the private task-state directory; the media download directory must be
+# created manually on an already-mounted disk.
 mkdir -p /etc/yt-dlp-manager/logs
 chmod 0700 /etc/yt-dlp-manager /etc/yt-dlp-manager/logs
-mkdir -p /mnt/yt-dlp
-chmod 0755 /mnt/yt-dlp
 exit 0

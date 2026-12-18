@@ -261,7 +261,7 @@ Current `main` was audited across the package Makefile, LuCI `overview.js`, Pyth
 - [ ] Hide `.part`, fragment partial, and `.ytdl` resume sidecars from the completed-file list; avoid offering deletion of active download artifacts; sort/select the newest files deterministically.
 - [ ] Implement incremental live logs with offsets, close/terminal-state polling cleanup and scroll-aware following.
 - [ ] Handle RPC promise failures consistently; refresh settings from backend save response; add QuickJS, requests/urllib3 and accurate FFmpeg capability status to environment panel.
-- [ ] Decide whether browser-to-PC file retrieval belongs in r8. Current page lists/deletes router files but has no authenticated HTTP download endpoint; if included, design a permission-checked route rather than exposing raw paths.
+- [x] File-transfer design decision: no browser-to-PC HTTP download endpoint is planned. Completed files remain on router-mounted storage and are transferred through separately configured Samba4 or WebDAV services.
 - [ ] Expand tests for YouTube argv/profile, fragment concurrency, storage validation, sidecar filtering, log offsets and settings persistence; current JS check is syntax-only.
 - [ ] Update README/architecture/install documentation from r4/r7 development statements after implementation is finalized.
 
@@ -321,3 +321,49 @@ Current `main` was audited across the package Makefile, LuCI `overview.js`, Pyth
 References: [supported sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md); [Generic extractor FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ); [2026.12.12 options/runtime defaults](https://github.com/yt-dlp/yt-dlp/blob/0a046790f/yt_dlp/options.py); [downloader selection](https://github.com/yt-dlp/yt-dlp/blob/0a046790f/yt_dlp/downloader/__init__.py); [native HLS limitations](https://github.com/yt-dlp/yt-dlp/blob/0a046790f/yt_dlp/downloader/hls.py); [EJS runtime guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS); [cookie FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp).
 
 Detailed discussion: [GitHub Issue #1 — cross-site compatibility review](https://github.com/pxianghui/openwrt-yt-dlp-manager/issues/1).
+
+## r8 implementation checkpoint — 2026-12-14
+
+Implementation is now staged on branch r8-development. This is a code checkpoint, not a release/acceptance sign-off.
+
+### Implemented in the branch (pending CI and device verification)
+
+- [x] The worker now uses the RE-SS-01-tested YouTube extractor profile: youtube:player_client=web_safari, optional QuickJS, generic retry/backoff, 45-second socket timeout, and native HLS only for YouTube URLs when FFmpeg is absent.
+- [x] Other websites remain URL-agnostic through yt-dlp's normal site extractors and Generic extractor. No site allowlist or global extractor restriction was added.
+- [x] For non-YouTube sites without FFmpeg, retry once with native HLS only when the first attempt fails specifically because FFmpeg is missing; do not force native HLS on the first attempt for every site.
+- [x] Added fragment_concurrency (default 3, permitted range 1–4), distinct from max_concurrent whole-task concurrency.
+- [x] Removed --no-warnings so yt-dlp warnings are retained in the bounded task log.
+- [x] Declared python3-requests and python3-urllib3 as package runtime dependencies.
+- [x] Added storage readiness checks for existing mounted directories, path confinement, write probes, and free space before saving settings or queueing tasks. No media directory is created by the installer.
+- [x] Hide partial, fragment, hidden and active-download files from the completed-file list; protect resume sidecars and active outputs from the delete API.
+- [x] Added byte-offset log reads, 2-second incremental LuCI log polling, scroll-aware following, and cleanup on modal close or terminal task state.
+- [x] Added environment/storage diagnostics for yt-dlp, QuickJS, Requests, urllib3, FFmpeg/ffprobe, cookie-file status, and mounted storage.
+- [x] Generalized cookie file to /etc/yt-dlp-manager/cookies.txt with the previous youtube-cookies.txt path as a fallback; enforce Netscape format, restrictive mode, and root ownership when run as root.
+- [x] Updated README and architecture documentation for the current r8 design and installation inventory.
+
+### Validation still required
+
+- [x] Validate source workflow passed on final source/workflow head `a5529337a34c8915e8c0c0172aec1e644b497b21`: 34 Python unit tests, Python compile, JSON metadata, shell syntax, and LuCI JavaScript syntax all passed.
+- [ ] Run the OpenWrt 24.10.5 aarch64_cortex-a53 SDK build and verify exactly the expected LuCI and optional QuickJS IPKs are produced.
+- [ ] Install r8 on the RE-SS-01 and perform LuCI-only acceptance for settings persistence, storage preflight, live logs, progress, cancellation and resume.
+- [ ] Verify full playback, duration, A/V sync and seeking for the completed 270.58 MiB sample file.
+- [ ] Verify rpcd ACL behavior and cookie permissions on the device.
+- [ ] Confirm that removing the browser view or closing the browser does not interrupt a worker.
+
+### Scope boundaries
+
+- No additional unrelated-video CLI tests are needed before the LuCI acceptance stage.
+- Browser-to-PC HTTP streaming is intentionally out of scope, not a pending feature. Completed files remain on configured router storage and are accessed through separately configured Samba4 or WebDAV shares.
+- FFmpeg remains optional, not a hard dependency. Adaptive stream merging and audio extraction require a compatible FFmpeg/ffprobe installation.
+- Do not tag or publish r8 until CI, SDK build, and target-device LuCI acceptance have passed.
+
+
+### LuCI responsiveness and upgrade-safety remediation — 2026-12-14
+
+- [x] Decouple task-table refresh from environment checks and completed-file scans; task rows refresh every 2 seconds, status every 15 seconds, and files every 30 seconds.
+- [x] Prevent overlapping front-end refresh requests and reduce log-modal polling to every 3 seconds.
+- [x] Move optional-tool version probes off the status RPC path and cache results for 10 minutes.
+- [x] Make periodic file listing read-only; storage write probes are reserved for settings and task preflight.
+- [x] Read UCI settings in one process rather than spawning one process per configuration key.
+- [x] Declare `/etc/config/yt-dlp-manager` as a package conffile to preserve user settings across package upgrades.
+- [ ] Run CI and SDK build for package release r9, then repeat LuCI page-load, live progress, completion-state, and settings-persistence checks on RE-SS-01.

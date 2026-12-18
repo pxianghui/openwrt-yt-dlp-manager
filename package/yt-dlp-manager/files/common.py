@@ -1,7 +1,10 @@
 #!/usr/bin/python3
+import http.client
+import ipaddress
 import json
 import os
 import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
@@ -94,32 +97,52 @@ def update_task(task_id, **values):
 
 
 def get_config():
+    """Read all manager options in one UCI invocation instead of spawning one process per key."""
     defaults = {
         "download_dir": DEFAULT_DOWNLOAD_DIR,
         "max_concurrent": 1,
+        "fragment_concurrency": 3,
         "proxy": "",
+        "webdav_port": 5000,
+        "webdav_path": "",
         "max_history": 100
     }
-    if os.environ.get("YTDLPM_TEST_CONFIG"):
+    test_config = os.environ.get("YTDLPM_TEST_CONFIG")
+    if test_config:
         try:
-            with open(os.environ["YTDLPM_TEST_CONFIG"], "r", encoding="utf-8") as handle:
+            with open(test_config, "r", encoding="utf-8") as handle:
                 data = json.load(handle)
             defaults.update(data)
             return defaults
         except (OSError, ValueError):
             pass
-    for key in ("download_dir", "max_concurrent", "proxy", "max_history"):
-        try:
-            result = subprocess.run(
-                ["uci", "-q", "get", "yt-dlp-manager.main." + key],
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                text=True, timeout=2, check=False
-            )
-            if result.returncode == 0 and result.stdout.strip():
-                value = result.stdout.strip()
-                defaults[key] = int(value) if key in ("max_concurrent", "max_history") else value
-        except (OSError, subprocess.SubprocessError, ValueError):
-            pass
+
+    prefix = "yt-dlp-manager.main."
+    integer_keys = {"max_concurrent", "fragment_concurrency", "webdav_port", "max_history"}
+    try:
+        result = subprocess.run(
+            ["uci", "-q", "show", "yt-dlp-manager.main"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=3, check=False
+        )
+        if result.returncode == 0:
+            for line in result.stdout.splitlines():
+                name, separator, raw_value = line.partition("=")
+                if not separator or not name.startswith(prefix):
+                    continue
+                key = name[len(prefix):]
+                if key not in defaults:
+                    continue
+                try:
+                    parts = shlex.split(raw_value, posix=True)
+                    if not parts:
+                        continue
+                    value = parts[0]
+                    defaults[key] = int(value) if key in integer_keys else value
+                except (ValueError, IndexError):
+                    continue
+    except (OSError, subprocess.SubprocessError):
+        pass
     return defaults
 
 
@@ -249,9 +272,96 @@ def task_summary(row):
     return item
 
 
-def list_files(limit=200):
-    config = get_config()
+def storage_status(value, minimum_free=100 * 1024 * 1024, probe_write=True):
+    """Describe whether a configured path is safe for media output.
+
+    This function never creates the media directory. A successful write probe
+    is created with O_EXCL and immediately removed to detect read-only mounts.
+    """
+    result = {
+        "path": value if isinstance(value, str) else "",
+        "ready": False,
+        "exists": False,
+        "mounted": False,
+        "writable": False,
+        "free_bytes": 0,
+        "reason": ""
+    }
+    try:
+        path = validate_download_dir(value)
+    except (TypeError, ValueError) as exc:
+        result["reason"] = str(exc)
+        return result
+    result["path"] = path
+    if os.path.islink(path) or not os.path.isdir(path) or os.path.realpath(path) != path:
+        result["reason"] = "下载目录不存在或不是安全的真实目录；请先挂载磁盘并手动创建目录"
+        return result
+    result["exists"] = True
+    result["mounted"] = has_storage_mount(path)
+    if not result["mounted"]:
+        result["reason"] = "下载目录所在路径没有检测到实际挂载的 /mnt 或 /media 存储设备"
+        return result
+    if probe_write:
+        probe = os.path.join(path, ".yt-dlp-manager-write-test-" + str(os.getpid()) + "-" + uuid.uuid4().hex)
+        descriptor = None
+        try:
+            descriptor = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            os.close(descriptor)
+            descriptor = None
+            os.unlink(probe)
+            result["writable"] = True
+        except OSError:
+            if descriptor is not None:
+                try:
+                    os.close(descriptor)
+                except OSError:
+                    pass
+            try:
+                os.unlink(probe)
+            except OSError:
+                pass
+            result["reason"] = "下载目录不可写或存储设备以只读方式挂载"
+            return result
+    else:
+        result["writable"] = os.access(path, os.W_OK)
+        if not result["writable"]:
+            result["reason"] = "下载目录不可写或存储设备以只读方式挂载"
+            return result
+    try:
+        result["free_bytes"] = int(shutil.disk_usage(path).free)
+    except OSError as exc:
+        result["reason"] = "无法读取存储空间：" + str(exc)
+        return result
+    if result["free_bytes"] < minimum_free:
+        result["reason"] = "下载目录剩余空间不足 100 MB"
+        return result
+    result["ready"] = True
+    return result
+
+
+def require_storage_ready(value, minimum_free=100 * 1024 * 1024):
+    status = storage_status(value, minimum_free)
+    if not status["ready"]:
+        raise ValueError(status["reason"] or "下载存储尚未就绪")
+    return status["path"]
+
+
+def list_files(limit=200, config=None):
+    config = config if config is not None else get_config()
     root = validate_download_dir(config.get("download_dir", DEFAULT_DOWNLOAD_DIR))
+    if not storage_status(root, probe_write=False)["ready"]:
+        return []
+    try:
+        maximum = max(1, min(int(limit), 500))
+    except (TypeError, ValueError):
+        maximum = 200
+    active_names = set()
+    try:
+        with connect_db() as db:
+            for row in db.execute("SELECT filename FROM tasks WHERE status IN ('queued','running') AND filename != ''"):
+                active_names.add(os.path.basename(row["filename"]))
+    except (OSError, sqlite3.Error):
+        pass
     result = []
     try:
         entries = os.scandir(root)
@@ -259,21 +369,181 @@ def list_files(limit=200):
         return result
     with entries:
         for entry in entries:
-            if len(result) >= max(1, min(int(limit), 500)):
-                break
+            name = entry.name
+            # yt-dlp resume data is operational state, not a completed media
+            # file. Never expose it as a deletable item in LuCI.
+            if (name.startswith(".") or name.endswith((".part", ".ytdl")) or
+                    ".part-Frag" in name or name in active_names):
+                continue
             try:
                 if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
                     continue
                 info = entry.stat(follow_symlinks=False)
                 result.append({
-                    "name": entry.name,
+                    "name": name,
                     "size": info.st_size,
                     "modified": int(info.st_mtime)
                 })
             except OSError:
                 continue
-    result.sort(key=lambda item: item["modified"], reverse=True)
-    return result
+    result.sort(key=lambda item: (item["modified"], item["name"]), reverse=True)
+    return result[:maximum]
+
+
+
+def lan_ipv4_address():
+    """Return the router's configured LAN IPv4 address without guessing WAN addresses."""
+    candidates = []
+    try:
+        result = subprocess.run(
+            ["uci", "-q", "get", "network.lan.ipaddr"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=2, check=False
+        )
+        if result.returncode == 0:
+            candidates.append(result.stdout.strip())
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+    # Some vendor firmwares derive LAN addressing from a bridge interface
+    # rather than a simple network.lan.ipaddr option.
+    try:
+        result = subprocess.run(
+            ["ip", "-4", "-o", "addr", "show", "dev", "br-lan", "scope", "global"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, timeout=2, check=False
+        )
+        if result.returncode == 0:
+            for line in result.stdout.splitlines():
+                fields = line.split()
+                if "inet" in fields:
+                    candidates.append(fields[fields.index("inet") + 1].split("/", 1)[0])
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        pass
+
+    for value in candidates:
+        try:
+            address = ipaddress.ip_address(value)
+            if isinstance(address, ipaddress.IPv4Address) and not (
+                    address.is_unspecified or address.is_loopback or address.is_link_local):
+                return str(address)
+        except ValueError:
+            continue
+    return ""
+
+
+def validate_webdav_path(value):
+    """Validate an optional WebDAV URI collection path, not a filesystem path."""
+    if value in (None, ""):
+        return ""
+    if not isinstance(value, str) or len(value) > 512:
+        raise ValueError("WebDAV 路径长度无效")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise ValueError("WebDAV 路径包含控制字符")
+    if not value.startswith("/") or value.startswith("//") or "?" in value or "#" in value or "\\" in value:
+        raise ValueError("WebDAV 路径必须是以 / 开头的站点内绝对路径，不能包含查询参数或片段")
+    parts = [part for part in value.split("/") if part]
+    if not parts or any(part in (".", "..") for part in parts):
+        raise ValueError("WebDAV 路径不能指向站点根目录或包含目录跳转")
+    return "/" + "/".join(parts)
+
+
+def webdav_uri_path(config=None):
+    """Return the WebDAV URI path mapped to the configured filesystem directory.
+
+    An explicit webdav_path takes precedence. When it is empty, use the
+    download directory's final component as a sensible default; WebDAV servers
+    commonly expose a shared directory by that name rather than its router
+    filesystem mount path.
+    """
+    config = config if config is not None else get_config()
+    download_dir = validate_download_dir(config.get("download_dir", DEFAULT_DOWNLOAD_DIR))
+    configured = validate_webdav_path(config.get("webdav_path", ""))
+    if configured:
+        path = configured
+    else:
+        name = os.path.basename(download_dir.rstrip("/"))
+        if not name:
+            raise ValueError("无法从下载目录推导 WebDAV 路径")
+        path = "/" + name
+    return "/" + "/".join(
+        urllib.parse.quote(part, safe="") for part in path.split("/") if part
+    ) + "/"
+
+
+def webdav_status(config=None):
+    """Check whether the configured WebDAV TCP endpoint is reachable on the LAN IP.
+
+    The manager does not start or configure a WebDAV daemon. The daemon must
+    separately share the current download directory on this port.
+    """
+    config = config if config is not None else get_config()
+    try:
+        port = int(config.get("webdav_port", 5000))
+    except (TypeError, ValueError):
+        port = 0
+    if not 1 <= port <= 65535:
+        return {"ready": False, "host": "", "port": 0, "base_url": "",
+                "reason": "WebDAV 端口必须是 1 到 65535 之间的整数"}
+
+    host = lan_ipv4_address()
+    if not host:
+        return {"ready": False, "host": "", "port": port, "base_url": "",
+                "reason": "无法读取路由器 LAN IPv4 地址"}
+    try:
+        uri_path = webdav_uri_path(config)
+    except (TypeError, ValueError):
+        return {"ready": False, "host": host, "port": port, "base_url": "",
+                "reason": "WebDAV 目录映射路径无效"}
+    # Probe the exact WebDAV collection URI, independently of the router's
+    # filesystem mount path (for example /mnt/usb/yt-dlp -> /yt-dlp/).
+    base_url = "http://{}:{}/".format(host, port)
+    connection = http.client.HTTPConnection(host, port, timeout=0.6)
+    try:
+        # A 207 response confirms the target collection. An authentication
+        # challenge is also accepted so the browser can prompt for credentials.
+        connection.request("PROPFIND", uri_path, body='<?xml version="1.0" encoding="utf-8"?><D:propfind xmlns:D="DAV:"><D:allprop/></D:propfind>',
+                            headers={"Depth": "0", "Content-Type": "application/xml"})
+        response = connection.getresponse()
+        headers = {key.lower(): value for key, value in response.getheaders()}
+        # Only a Multi-Status response confirms the requested collection.
+        # A generic DAV/Allow header on a 404 or 405 response merely proves
+        # that the server supports WebDAV somewhere, not at this URI.
+        is_webdav = response.status == 207
+        needs_auth = response.status in (401, 403) and bool(headers.get("www-authenticate"))
+        if not (is_webdav or needs_auth):
+            return {"ready": False, "host": host, "port": port, "base_url": "",
+                    "reason": "该端口有 HTTP 响应，但未确认是可用的 WebDAV 服务"}
+    except (OSError, http.client.HTTPException):
+        return {"ready": False, "host": host, "port": port, "base_url": "",
+                "reason": "WebDAV 服务未在该 LAN 地址和端口上响应"}
+    finally:
+        connection.close()
+    return {"ready": True, "host": host, "port": port, "base_url": base_url,
+            "reason": ""}
+
+
+def webdav_directory_url(config=None, status=None):
+    """Build the WebDAV collection URL for the configured download directory.
+
+    The WebDAV URI namespace is configured independently from the router
+    filesystem path. By default, the final download-directory component is
+    used; set webdav_path when the server publishes a different alias.
+    This URL is independent of any individual task's filename.
+    """
+    config = config if config is not None else get_config()
+    status = status if status is not None else webdav_status(config)
+    if not status.get("ready"):
+        return ""
+    try:
+        root = validate_download_dir(config.get("download_dir", DEFAULT_DOWNLOAD_DIR))
+        if (not os.path.isdir(root) or os.path.islink(root) or
+                os.path.realpath(root) != root or not has_storage_mount(root)):
+            return ""
+        uri_path = webdav_uri_path(config)
+        return status["base_url"].rstrip("/") + uri_path
+    except (OSError, TypeError, ValueError, KeyError):
+        return ""
 
 
 def executable_version(binary, args):
@@ -281,10 +551,17 @@ def executable_version(binary, args):
     if not path:
         return {"installed": False, "version": ""}
     try:
-        result = subprocess.run([path] + args, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True,
-                                timeout=EXECUTABLE_VERSION_TIMEOUT, check=False)
-        return {"installed": result.returncode == 0,
-                "version": result.stdout.strip()[:120]}
+        result = subprocess.run(
+            [path] + args,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=EXECUTABLE_VERSION_TIMEOUT,
+            check=False
+        )
+        return {
+            "installed": result.returncode == 0,
+            "version": result.stdout.strip()[:120]
+        }
     except (OSError, subprocess.SubprocessError):
         return {"installed": False, "version": ""}

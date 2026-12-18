@@ -22,6 +22,7 @@ class WorkerCommandTests(unittest.TestCase):
         }
         command = worker.build_command(task, {"proxy": ""}, "/mnt/disk/videos")
         self.assertEqual(command[0], "/usr/bin/yt-dlp")
+        self.assertEqual(command[command.index("--print") + 1], "after_move:filepath")
         self.assertIn("--no-playlist", command)
         self.assertIn("--write-subs", command)
         self.assertIn("--write-thumbnail", command)
@@ -56,7 +57,7 @@ class WorkerCommandTests(unittest.TestCase):
                 handle.write("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tTEST\tVALUE\n")
             os.chmod(cookie_path, 0o600)
             task = {
-                "url": "https://example.com/video", "mode": "video",
+                "url": "https://www.youtube.com/watch?v=example", "mode": "video",
                 "quality": "best", "playlist": 0, "subtitles": 0,
                 "thumbnail": 0, "audio_format": "mp3"
             }
@@ -64,6 +65,7 @@ class WorkerCommandTests(unittest.TestCase):
                 command = worker.build_command(task, {"proxy": ""}, "/mnt/disk/videos")
         self.assertIn("--cookies", command)
         self.assertEqual(command[command.index("--cookies") + 1], cookie_path)
+        self.assertNotIn("youtube:player_client=web_safari", command)
 
     @patch("worker.shutil.which")
     def test_command_rejects_insecure_youtube_cookie_file(self, which):
@@ -81,6 +83,99 @@ class WorkerCommandTests(unittest.TestCase):
             with patch.dict(os.environ, {"YTDLPM_STATE_DIR": state}):
                 with self.assertRaisesRegex(RuntimeError, "chmod 600"):
                     worker.build_command(task, {"proxy": ""}, "/mnt/disk/videos")
+
+    @patch("worker.shutil.which")
+    def test_common_retry_profile_and_fragment_concurrency_are_applied(self, which):
+        which.side_effect = lambda name: "/usr/bin/yt-dlp" if name == "yt-dlp" else None
+        task = {
+            "url": "https://example.org/video", "mode": "video",
+            "quality": "best", "playlist": 0, "subtitles": 0,
+            "thumbnail": 0, "audio_format": "mp3"
+        }
+        command = worker.build_command(task, {"proxy": "", "fragment_concurrency": 4}, "/mnt/disk/videos")
+        self.assertEqual(command[command.index("--socket-timeout") + 1], "45")
+        self.assertEqual(command[command.index("--concurrent-fragments") + 1], "4")
+        self.assertEqual(command[command.index("--retries") + 1], "10")
+        self.assertEqual(command[command.index("--extractor-retries") + 1], "10")
+        self.assertEqual(command[command.index("--fragment-retries") + 1], "10")
+        self.assertNotIn("--no-warnings", command)
+
+    @patch("worker.shutil.which")
+    def test_youtube_profile_is_namespaced_and_native_hls_is_not_global(self, which):
+        which.side_effect = lambda name: "/usr/bin/yt-dlp" if name == "yt-dlp" else None
+        common = {
+            "mode": "video", "quality": "360", "playlist": 0,
+            "subtitles": 0, "thumbnail": 0, "audio_format": "mp3"
+        }
+        with patch("worker.cookie_file", return_value=None):
+            youtube = worker.build_command(dict(common, url="https://www.youtube.com/watch?v=example"), {}, "/mnt/disk/videos")
+            other = worker.build_command(dict(common, url="https://video.example.org/watch/1"), {}, "/mnt/disk/videos")
+        self.assertIn("youtube:player_client=web_safari", youtube)
+        self.assertIn("--downloader", youtube)
+        self.assertEqual(youtube[youtube.index("--downloader") + 1], "m3u8:native")
+        self.assertNotIn("youtube:player_client=web_safari", other)
+        self.assertNotIn("--downloader", other)
+
+    @patch("worker.shutil.which")
+    def test_youtube_native_hls_is_not_forced_when_ffmpeg_is_installed(self, which):
+        which.side_effect = lambda name: {
+            "yt-dlp": "/usr/bin/yt-dlp",
+            "ffmpeg": "/usr/bin/ffmpeg",
+            "ffprobe": "/usr/bin/ffprobe"
+        }.get(name)
+        task = {
+            "url": "https://youtu.be/example", "mode": "video",
+            "quality": "best", "playlist": 0, "subtitles": 0,
+            "thumbnail": 0, "audio_format": "mp3"
+        }
+        command = worker.build_command(task, {}, "/mnt/disk/videos")
+        self.assertNotIn("--downloader", command)
+
+    def test_generic_hls_fallback_is_triggered_only_for_missing_ffmpeg(self):
+        self.assertTrue(worker.missing_ffmpeg_error("ERROR: ffmpeg not found"))
+        self.assertTrue(worker.missing_ffmpeg_error("FFmpeg is not installed"))
+        self.assertFalse(worker.missing_ffmpeg_error("HTTP Error 403: Forbidden"))
+        self.assertFalse(worker.missing_ffmpeg_error("ffmpeg exited with code 1"))
+
+    def test_native_hls_fallback_options_are_before_url_separator(self):
+        command = ["yt-dlp", "--format", "best", "--", "https://video.example/watch"]
+        fallback = worker.native_hls_fallback_command(command)
+        self.assertEqual(
+            fallback,
+            ["yt-dlp", "--format", "best", "--downloader", "m3u8:native",
+             "--", "https://video.example/watch"]
+        )
+
+    def test_log_redaction_removes_cookie_and_authorization_values(self):
+        line = "Cookie: session-secret; Authorization: Bearer secret-token"
+        sanitized = worker.sanitize_log_line(line)
+        self.assertNotIn("session-secret", sanitized)
+        self.assertNotIn("secret-token", sanitized)
+        self.assertIn("[REDACTED]", sanitized)
+
+    @patch("worker.append_log")
+    @patch("worker.subprocess.Popen")
+    def test_execute_command_redacts_sensitive_headers_before_log_write(self, popen, append_log):
+        class FakeStream:
+            def __iter__(self):
+                return iter(["Cookie: session-secret\n", "Authorization: Bearer secret-token\n"])
+            def close(self):
+                pass
+        process = popen.return_value
+        process.stdout = FakeStream()
+        process.wait.return_value = 1
+        result = worker.execute_command(["yt-dlp", "--", "https://example.com"], "task-id", "/tmp/task.log")
+        self.assertEqual(result[0], 1)
+        persisted = "\n".join(call.args[1] for call in append_log.call_args_list)
+        self.assertNotIn("session-secret", persisted)
+        self.assertNotIn("secret-token", persisted)
+        self.assertEqual(persisted.count("[REDACTED]"), 2)
+
+    def test_format_and_site_failure_messages_are_actionable(self):
+        message = worker.friendly_error("ERROR: Requested format is not available", False, "video")
+        self.assertIn("FFmpeg", message)
+        self.assertIn("合并", message)
+        self.assertIn("DRM", worker.friendly_error("DRM protected media", False, "video"))
 
     @patch("worker.shutil.which")
     def test_video_without_ffmpeg_uses_single_muxed_format(self, which):
@@ -167,12 +262,46 @@ class WorkerRunIntegrationTests(unittest.TestCase):
             }, handle)
         os.environ["YTDLPM_STATE_DIR"] = self.state
         os.environ["YTDLPM_TEST_CONFIG"] = self.config
+        self.storage_check = patch("manager.require_storage_ready", return_value=self.download_dir)
+        self.storage_check.start()
         self.task_id = manager.api_add({"url": "https://example.com/fake-video"})["id"]
 
     def tearDown(self):
         os.environ.pop("YTDLPM_STATE_DIR", None)
         os.environ.pop("YTDLPM_TEST_CONFIG", None)
+        self.storage_check.stop()
         self.temp.cleanup()
+
+    @patch("worker.append_log")
+    @patch("worker.update_task")
+    @patch("worker.read_task")
+    @patch("worker.execute_command", side_effect=[(1, "ERROR: ffmpeg not found"), (0, "download complete")])
+    @patch("worker.build_command", return_value=["yt-dlp", "--format", "best", "--", "https://video.example/watch"])
+    @patch("worker.task_log_path", return_value="/tmp/fake-ytdlp-manager.log")
+    @patch("worker.shutil.disk_usage")
+    @patch("worker.has_storage_mount", return_value=True)
+    @patch("worker.validate_download_dir")
+    @patch("worker.shutil.which")
+    @patch("worker.get_config", return_value={"download_dir": "/mnt/test-media"})
+    def test_run_retries_generic_hls_with_native_downloader_when_ffmpeg_is_missing(
+            self, get_config, which, validate_dir, mounted, disk_usage,
+            task_log_path, build_command, execute_command, read_task, update_task, append_log):
+        from types import SimpleNamespace
+        which.side_effect = lambda name: "/usr/bin/yt-dlp" if name == "yt-dlp" else None
+        validate_dir.return_value = self.download_dir
+        disk_usage.return_value = SimpleNamespace(free=2 * 1024 * 1024 * 1024)
+        read_task.side_effect = [
+            {"url": "https://video.example/watch", "mode": "video", "playlist": 0},
+            {"status": "running"}
+        ]
+
+        worker.run(self.task_id)
+
+        self.assertEqual(execute_command.call_count, 2)
+        retry = execute_command.call_args_list[1].args[0]
+        self.assertEqual(retry[-2:], ["--", "https://video.example/watch"])
+        self.assertEqual(retry[retry.index("--downloader") + 1], "m3u8:native")
+        self.assertLess(retry.index("--downloader"), retry.index("--"))
 
     @patch("worker.shutil.disk_usage")
     @patch("worker.has_storage_mount", return_value=True)
@@ -184,8 +313,25 @@ class WorkerRunIntegrationTests(unittest.TestCase):
         validate_dir.return_value = self.download_dir
         disk_usage.return_value = SimpleNamespace(free=2 * 1024 * 1024 * 1024)
 
-        worker.run(self.task_id)
+        events = []
+        original_append_log = worker.append_log
+        original_update_task = worker.update_task
 
+        def track_append_log(path, line):
+            original_append_log(path, line)
+            if line == "下载完成":
+                events.append(("log", line))
+
+        def track_update_task(task_id, **values):
+            if values.get("status") in ("completed", "failed", "cancelled"):
+                events.append(("terminal", values["status"]))
+            return original_update_task(task_id, **values)
+
+        with patch.object(worker, "append_log", side_effect=track_append_log):
+            with patch.object(worker, "update_task", side_effect=track_update_task):
+                worker.run(self.task_id)
+
+        self.assertEqual(events, [("log", "下载完成"), ("terminal", "completed")])
         with connect_db() as db:
             task = db.execute("SELECT * FROM tasks WHERE id=?", (self.task_id,)).fetchone()
         self.assertEqual(task["status"], "completed")

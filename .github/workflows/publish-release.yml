@@ -71,7 +71,7 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          run_id: ${{ steps.build.outputs.run_id }}
+          run-id: ${{ steps.build.outputs.run_id }}
           path: release-assets
 
       - name: Verify release payload and publish GitHub Release

@@ -2,7 +2,7 @@ name: Build OpenWrt IPK and APK matrix
 
 on:
   push:
-    branches: [main, r12-webdav-apk-multiarch, r13-webdav-path-service-controls, r14-webdav-directory-click, r15-webdav-uri-mapping, r16-live-task-logs-release]
+    branches: [main, r12-webdav-apk-multiarch, r13-webdav-path-service-controls, r14-webdav-directory-click, r15-webdav-uri-mapping, r16-live-task-logs-release, r17-task-only-dashboard]
     paths:
       - 'Makefile'
       - 'package/**'
@@ -11,7 +11,7 @@ on:
       - '.github/workflows/build-openwrt-matrix.yml'
       - '.github/workflows/publish-release.yml'
   pull_request:
-    branches: [main, r10-live-progress-resources, r12-webdav-apk-multiarch, r13-webdav-path-service-controls, r14-webdav-directory-click, r15-webdav-uri-mapping]
+    branches: [main, r10-live-progress-resources, r12-webdav-apk-multiarch, r13-webdav-path-service-controls, r14-webdav-directory-click, r15-webdav-uri-mapping, r16-live-task-logs-release]
     paths:
       - 'Makefile'
       - 'package/**'
@@ -77,7 +77,7 @@ jobs:
             target_arch: aarch64_cortex-a53
 
     steps:
-      - name: Check out R16 source
+      - name: Check out yt-dlp Manager source
         uses: actions/checkout@v4
 
       - name: Install SDK host dependencies
@@ -150,7 +150,7 @@ jobs:
             tar -xOzf "$TMP/app/control.tar.gz" ./control > "$TMP/app.control"
             tar -xOzf "$TMP/qjs/control.tar.gz" ./control > "$TMP/qjs.control"
             grep -Fx 'Architecture: all' "$TMP/app.control"
-            grep -E '^Version: 0[.]2[.]0(-r)?-?16$' "$TMP/app.control"
+            grep -E '^Version: 0[.]2[.]0(-r)?-?17$' "$TMP/app.control"
             grep -Fx "Architecture: $TARGET_ARCH" "$TMP/qjs.control"
             grep -E '^Version: 2026[.]06[.]04(-r)?-?1$' "$TMP/qjs.control"
           else

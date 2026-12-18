@@ -80,7 +80,36 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MERGE_SHA: ${{ steps.build.outputs.merge-sha }}
         run: |
-          mapfile -t packages < <(find release-assets -type f \\( -name '*.ipk' -o -name '*.apk' \\) | sort)
+          mapfile -t packages < <(find release-assets -type f | grep -E '[.](ipk|apk)
+          test "${#packages[@]}" -eq 10
+          for package in "${packages[@]}"; do
+            case "$package" in
+              *luci-app-yt-dlp-manager*)
+                case "$package" in *0.2.0-r16*) ;; *) echo "Unexpected manager package version: $package"; exit 1 ;; esac
+                ;;
+              *qjs-runtime*) ;;
+              *) echo "Unexpected release asset: $package"; exit 1 ;;
+            esac
+          done
+          sha256sum "${packages[@]}" > release-assets/SHA256SUMS
+          cat > "$RUNNER_TEMP/release-notes.md" <<'EOF'
+          ## yt-dlp Manager 0.2.0-r16
+
+          Formal release following R15 device acceptance.
+
+          - Restores reliable live task-log updates using a dedicated, non-overlapping refresh loop.
+          - Drains terminal logs across all 64 KiB chunks before stopping.
+          - Writes final worker log output before publishing terminal task state.
+          - Preserves R15 WebDAV URI mapping, task navigation, service controls and downloader behavior.
+
+          Includes native IPK/APK packages and target-specific QuickJS runtime packages for all five validated SDK targets. See the repository's R16 release scope for acceptance details.
+          EOF
+          if gh release view v0.2.0-r16 >/dev/null 2>&1; then
+            gh release upload v0.2.0-r16 "${packages[@]}" release-assets/SHA256SUMS --clobber
+          else
+            gh release create v0.2.0-r16 "${packages[@]}" release-assets/SHA256SUMS --target "$MERGE_SHA" --title "yt-dlp Manager 0.2.0-r16" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+ | sort)
           test "${#packages[@]}" -eq 10
           for package in "${packages[@]}"; do
             case "$package" in

@@ -28,9 +28,7 @@ jobs:
           PR_BRANCH: ${{ github.event.pull_request.head.ref }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --branch "$PR_BRANCH" --event pull_request --limit 100 \\
-            --json databaseId,headSha,conclusion,workflowName \\
-            --jq ".[] | select(.headSha == \\"$PR_HEAD_SHA\\" and .workflowName == \\"Build OpenWrt IPK and APK matrix\\" and .conclusion == \\"success\\") | .databaseId" | head -n 1)"
+          RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --branch "$PR_BRANCH" --event pull_request --limit 100 --json databaseId,headSha,conclusion,workflowName | jq -r --arg sha "$PR_HEAD_SHA" '.[] | select(.headSha == $sha and .workflowName == "Build OpenWrt IPK and APK matrix" and .conclusion == "success") | .databaseId' | head -n 1)"
           test -n "$RUN_ID"
           echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
 
@@ -39,12 +37,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh run download "${{ steps.matrix.outputs.run_id }}" --repo "$GITHUB_REPOSITORY" --dir release-assets
-          for artifact in \\
-            yt-dlp-manager-openwrt-23.05.6-ramips-mt7621 \\
-            yt-dlp-manager-openwrt-24.10.6-ramips-mt7621 \\
-            yt-dlp-manager-openwrt-24.10.6-qualcommax-ipq807x \\
-            yt-dlp-manager-openwrt-25.12.6-ramips-mt7621 \\
-            yt-dlp-manager-openwrt-25.12.6-qualcommax-ipq60xx; do
+          for artifact in yt-dlp-manager-openwrt-23.05.6-ramips-mt7621 yt-dlp-manager-openwrt-24.10.6-ramips-mt7621 yt-dlp-manager-openwrt-24.10.6-qualcommax-ipq807x yt-dlp-manager-openwrt-25.12.6-ramips-mt7621 yt-dlp-manager-openwrt-25.12.6-qualcommax-ipq60xx; do
             test -d "release-assets/$artifact"
           done
 

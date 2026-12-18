@@ -80,8 +80,18 @@ jobs:
 
           Includes native IPK/APK packages and target-specific QuickJS runtime packages for all five validated SDK targets. See the repository's R17 release scope for acceptance details.
           EOF
-          if gh release view v0.2.0-r17 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload v0.2.0-r17 "${packages[@]}" release-assets/SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create v0.2.0-r17 "${packages[@]}" release-assets/SHA256SUMS --repo "$GITHUB_REPOSITORY" --target "$MERGE_SHA" --title "yt-dlp Manager 0.2.0-r17" --notes-file "$RUNNER_TEMP/release-notes.md"
-          fi
+      - name: Publish R17 release and upload verified packages
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          tag_name: v0.2.0-r17
+          target_commitish: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          name: yt-dlp Manager 0.2.0-r17
+          body_path: ${{ runner.temp }}/release-notes.md
+          files: |
+            release-assets/**/*.ipk
+            release-assets/**/*.apk
+            release-assets/SHA256SUMS
+          fail_on_unmatched_files: true
+          overwrite_files: true
+

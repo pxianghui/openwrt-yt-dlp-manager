@@ -283,18 +283,19 @@ def run(task_id):
         return_code, last_line = execute_command(retry_command, task_id, path)
     current = read_task(task_id)
     if current.get("status") == "cancelled" or return_code == -signal.SIGTERM:
+        # Flush the final log line before publishing a terminal task state.
+        append_log(path, "任务已取消；未删除 .part/.ytdl 恢复文件")
         update_task(task_id, status="cancelled", worker_pid=None,
                     error="用户取消任务", speed="", eta="")
-        append_log(path, "任务已取消；未删除 .part/.ytdl 恢复文件")
     elif return_code == 0:
+        append_log(path, "下载完成")
         update_task(task_id, status="completed", progress=100.0,
                     worker_pid=None, error="", speed="", eta="")
-        append_log(path, "下载完成")
     else:
         message = friendly_error(sanitize_log_line(last_line), ffmpeg_available, task["mode"])
+        append_log(path, "下载失败，退出状态码：{}".format(return_code))
         update_task(task_id, status="failed", worker_pid=None,
                     error=message[:500], speed="", eta="")
-        append_log(path, "下载失败，退出状态码：{}".format(return_code))
 
 
 if __name__ == "__main__":

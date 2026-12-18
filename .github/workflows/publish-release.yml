@@ -40,8 +40,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh run download "${{ steps.matrix.outputs.run_id }}" --repo "$GITHUB_REPOSITORY" --dir release-assets
+          mkdir -p release-assets/publish
           for artifact in yt-dlp-manager-openwrt-23.05.6-ramips-mt7621 yt-dlp-manager-openwrt-24.10.6-ramips-mt7621 yt-dlp-manager-openwrt-24.10.6-qualcommax-ipq807x yt-dlp-manager-openwrt-25.12.6-ramips-mt7621 yt-dlp-manager-openwrt-25.12.6-qualcommax-ipq60xx; do
             test -d "release-assets/$artifact"
+            target="${artifact#yt-dlp-manager-openwrt-}"
+            while IFS= read -r -d '' package; do
+              filename="$(basename "$package")"
+              extension="${filename##*.}"
+              stem="${filename%.*}"
+              cp "$package" "release-assets/publish/${stem}-${target}.${extension}"
+            done < <(find "release-assets/$artifact" -type f \( -name '*.ipk' -o -name '*.apk' \) -print0)
           done
 
       - name: Verify package count, generate checksums and publish release
@@ -49,7 +57,43 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
         run: |
-          mapfile -t packages < <(find release-assets -type f | grep -E '[.](ipk|apk)$' | sort)
+          mapfile -t packages < <(find release-assets/publish -type f | grep -E '[.](ipk|apk) | sort)
+          test "${#packages[@]}" -eq 10
+          manager_count=0
+          quickjs_count=0
+          for package in "${packages[@]}"; do
+            case "$package" in
+              *luci-app-yt-dlp-manager*)
+                case "$package" in *0.2.0-16*|*0.2.0-r16*) ;; *) echo "Unexpected manager package version: $package"; exit 1 ;; esac
+                manager_count=$((manager_count + 1))
+                ;;
+              *qjs-runtime*) quickjs_count=$((quickjs_count + 1)) ;;
+              *) echo "Unexpected release asset: $package"; exit 1 ;;
+            esac
+          done
+          test "$manager_count" -eq 5
+          test "$quickjs_count" -eq 5
+          sha256sum "${packages[@]}" > release-assets/publish/SHA256SUMS
+          cat > "$RUNNER_TEMP/release-notes.md" <<'EOF'
+          ## yt-dlp Manager 0.2.0-r16
+
+          Formal release following R15 device acceptance.
+
+          - Restores reliable live task-log updates using a dedicated, non-overlapping refresh loop.
+          - Drains terminal logs across all 64 KiB chunks before stopping.
+          - Writes final worker log output before publishing terminal task state.
+          - Preserves R15 WebDAV URI mapping, task navigation, service controls and downloader behavior.
+
+          Includes native IPK/APK packages and target-specific QuickJS runtime packages for all five validated SDK targets. See the repository's R16 release scope for acceptance details.
+          EOF
+          if ! gh release view v0.2.0-r16 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create v0.2.0-r16 --repo "$GITHUB_REPOSITORY" --target "$MERGE_SHA" --title "yt-dlp Manager 0.2.0-r16" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+          while IFS= read -r asset; do
+            gh release delete-asset v0.2.0-r16 "$asset" --repo "$GITHUB_REPOSITORY" --yes
+          done < <(gh release view v0.2.0-r16 --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
+          gh release upload v0.2.0-r16 "${packages[@]}" release-assets/publish/SHA256SUMS --repo "$GITHUB_REPOSITORY"
+ | sort)
           test "${#packages[@]}" -eq 10
           manager_count=0
           quickjs_count=0

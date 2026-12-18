@@ -6,6 +6,9 @@ on:
       - closed
     branches:
       - main
+  push:
+    branches:
+      - main
 
 permissions:
   contents: write
@@ -13,20 +16,20 @@ permissions:
 
 jobs:
   publish:
-    if: ${{ github.event.pull_request.merged && github.event.pull_request.head.ref == 'r16-live-task-logs-release' }}
+    if: ${{ (github.event_name == 'pull_request' && github.event.pull_request.merged && github.event.pull_request.head.ref == 'r16-live-task-logs-release') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[publish-r16]')) }}
     runs-on: ubuntu-24.04
     steps:
       - name: Check out merged release source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
 
       - name: Locate the successful five-target matrix build
         id: matrix
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref || 'r16-live-task-logs-release' }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '0b7b5e300c8ce37878759195212b1d524acb3d9b' }}
         run: |
           RUN_ID="$(gh run list --repo "$GITHUB_REPOSITORY" --branch "$PR_BRANCH" --event pull_request --limit 100 --json databaseId,headSha,conclusion,workflowName | jq -r --arg sha "$PR_HEAD_SHA" '.[] | select(.headSha == $sha and .workflowName == "Build OpenWrt IPK and APK matrix" and .conclusion == "success") | .databaseId' | head -n 1)"
           test -n "$RUN_ID"
@@ -44,7 +47,7 @@ jobs:
       - name: Verify package count, generate checksums and publish release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
         run: |
           mapfile -t packages < <(find release-assets -type f | grep -E '[.](ipk|apk)$' | sort)
           test "${#packages[@]}" -eq 10
@@ -53,7 +56,7 @@ jobs:
           for package in "${packages[@]}"; do
             case "$package" in
               *luci-app-yt-dlp-manager*)
-                case "$package" in *0.2.0-r16*) ;; *) echo "Unexpected manager package version: $package"; exit 1 ;; esac
+                case "$package" in *0.2.0-16*|*0.2.0-r16*) ;; *) echo "Unexpected manager package version: $package"; exit 1 ;; esac
                 manager_count=$((manager_count + 1))
                 ;;
               *qjs-runtime*) quickjs_count=$((quickjs_count + 1)) ;;

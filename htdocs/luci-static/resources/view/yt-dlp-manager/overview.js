@@ -395,38 +395,88 @@ return view.extend({
 			var state = E('p', { 'style': 'opacity:.75' }, _('正在读取日志…'));
 			var offset = 0;
 			var stopped = false;
-			var logPoll;
+			var requestPending = false;
+			var timer = null;
+			var terminalEmptyReads = 0;
 
 			function stopPolling() {
 				if (stopped)
 					return;
 				stopped = true;
-				if (logPoll)
-					poll.remove(logPoll);
+				if (timer !== null) {
+					clearTimeout(timer);
+					timer = null;
+				}
+			}
+
+			function scheduleNext(delay) {
+				if (stopped || timer !== null)
+					return;
+				timer = setTimeout(function() {
+					timer = null;
+					if (!document.body.contains(pre)) {
+						stopPolling();
+						return;
+					}
+					fetchNext();
+				}, delay);
 			}
 
 			function fetchNext() {
+				if (stopped || requestPending)
+					return;
+				requestPending = true;
 				return callLogs(task.id, offset).then(function(result) {
 					if (result.error) {
 						state.textContent = _('读取日志失败：') + result.error;
+						scheduleNext(3000);
 						return;
 					}
+
 					if (result.reset) {
 						pre.textContent = '';
 						offset = 0;
+						terminalEmptyReads = 0;
 					}
+
 					var follow = (pre.scrollHeight - pre.scrollTop - pre.clientHeight) < 40;
-					if (result.logs)
+					if (result.logs) {
 						pre.appendChild(document.createTextNode(result.logs));
-					offset = Number(result.next_offset || offset);
+						terminalEmptyReads = 0;
+					}
+
+					var nextOffset = Number(result.next_offset);
+					if (isFinite(nextOffset) && nextOffset >= 0)
+						offset = nextOffset;
+
 					if (follow)
 						pre.scrollTop = pre.scrollHeight;
-					state.textContent = (result.terminal ? _('任务已结束') : _('实时更新中')) +
-						' · ' + new Date((result.updated_at || Math.floor(Date.now() / 1000)) * 1000).toLocaleTimeString();
-					if (result.terminal)
+
+					var terminal = !!result.terminal;
+					var size = Number(result.size);
+					var caughtUp = !isFinite(size) || offset >= size;
+					if (terminal && caughtUp && !result.logs) {
+						terminalEmptyReads++;
+					}
+					else {
+						terminalEmptyReads = 0;
+					}
+
+					if (terminal && caughtUp && terminalEmptyReads >= 2) {
+						state.textContent = _('任务已结束') + ' · ' +
+							new Date((result.updated_at || Math.floor(Date.now() / 1000)) * 1000).toLocaleTimeString();
 						stopPolling();
+						return;
+					}
+
+					state.textContent = (terminal ? _('任务已结束，正在读取剩余日志…') : _('实时更新中')) +
+						' · ' + new Date((result.updated_at || Math.floor(Date.now() / 1000)) * 1000).toLocaleTimeString();
+					scheduleNext(terminal ? 500 : 2000);
 				}).catch(function(err) {
 					state.textContent = _('日志更新失败：') + (err.message || err);
+					scheduleNext(3000);
+				}).finally(function() {
+					requestPending = false;
 				});
 			}
 
@@ -444,14 +494,6 @@ return view.extend({
 				])
 			]);
 			fetchNext();
-			logPoll = function() {
-				if (!document.body.contains(pre)) {
-					stopPolling();
-					return;
-				}
-				return fetchNext();
-			};
-			poll.add(logPoll, 3);
 		}
 
 		function renderTasks(items) {

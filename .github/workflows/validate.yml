@@ -11,6 +11,7 @@ on:
       - 'htdocs/**'
       - '.github/workflows/validate.yml'
       - '.github/workflows/build-openwrt-24.10.yml'
+      - '.github/workflows/publish-release.yml'
   workflow_dispatch:
 
 concurrency:

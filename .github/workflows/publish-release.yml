@@ -59,26 +59,26 @@ jobs:
               if (missing.length)
                 core.setFailed('Missing or expired build artifacts: ' + missing.join(', '));
               else {
-                core.setOutput('run-id', String(run.id));
-                core.setOutput('merge-sha', pr.merge_commit_sha);
+                core.setOutput('run_id', String(run.id));
+                core.setOutput('merge_sha', pr.merge_commit_sha);
                 core.info('Verified five target artifacts from successful run ' + run.id);
               }
             }
 
       - name: Download all native package artifacts
-        if: steps.build.outputs.run-id != ''
+        if: steps.build.outputs.run_id != ''
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repository: ${{ github.repository }}
-          run-id: ${{ steps.build.outputs.run-id }}
+          run_id: ${{ steps.build.outputs.run_id }}
           path: release-assets
 
       - name: Verify release payload and publish GitHub Release
-        if: steps.build.outputs.run-id != ''
+        if: steps.build.outputs.run_id != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MERGE_SHA: ${{ steps.build.outputs.merge-sha }}
+          MERGE_SHA: ${{ steps.build.outputs.merge_sha }}
         run: |
           mapfile -t packages < <(find release-assets -type f | grep -E '[.](ipk|apk)
           test "${#packages[@]}" -eq 10

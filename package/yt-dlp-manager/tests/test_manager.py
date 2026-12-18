@@ -66,6 +66,26 @@ class ManagerApiTests(unittest.TestCase):
         self.assertFalse(second["terminal"])
 
 
+    def test_terminal_log_response_can_be_drained_across_multiple_chunks(self):
+        task_id = manager.api_add({"url": "https://example.com/video"})["id"]
+        from common import task_log_path
+        path = task_log_path(task_id)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        payload = b"x" * (65536 + 8192)
+        with open(path, "wb") as handle:
+            handle.write(payload)
+        first = manager.api_logs({"id": task_id, "offset": 0})
+        self.assertEqual(len(first["logs"].encode("utf-8")), 65536)
+        self.assertEqual(first["next_offset"], 65536)
+        self.assertFalse(first["terminal"])
+        with connect_db() as db:
+            db.execute("UPDATE tasks SET status='completed' WHERE id=?", (task_id,))
+        second = manager.api_logs({"id": task_id, "offset": first["next_offset"]})
+        self.assertTrue(second["terminal"])
+        self.assertEqual(second["logs"], "x" * 8192)
+        self.assertEqual(second["next_offset"], len(payload))
+        self.assertEqual(second["size"], len(payload))
+
     def test_files_api_uses_read_only_storage_check(self):
         config = {"download_dir": "/mnt/test-media"}
         with (

@@ -9,6 +9,7 @@ on:
       - 'root/**'
       - 'htdocs/**'
       - '.github/workflows/build-openwrt-matrix.yml'
+      - '.github/workflows/publish-release.yml'
   pull_request:
     branches: [main, r10-live-progress-resources, r12-webdav-apk-multiarch, r13-webdav-path-service-controls, r14-webdav-directory-click, r15-webdav-uri-mapping]
     paths:

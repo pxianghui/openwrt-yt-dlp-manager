@@ -32,7 +32,7 @@ jobs:
     name: Build LuCI IPK for aarch64_cortex-a53 (24.10 ABI baseline)
     runs-on: ubuntu-24.04
     steps:
-      - name: Check out R16 source
+      - name: Check out R17 source
         uses: actions/checkout@v4
 
       - name: Install SDK host dependencies
@@ -97,7 +97,7 @@ jobs:
           tar -xOzf "$TMP/app/control.tar.gz" ./control > "$TMP/app.control"
           tar -xOzf "$TMP/qjs/control.tar.gz" ./control > "$TMP/qjs.control"
           grep -Fx 'Architecture: all' "$TMP/app.control"
-          grep -Fx 'Version: 0.2.0-r16' "$TMP/app.control"
+          grep -Fx 'Version: 0.2.0-r17' "$TMP/app.control"
           grep -F 'python3-requests' "$TMP/app.control"
           grep -F 'python3-urllib3' "$TMP/app.control"
           grep -Fx 'Architecture: aarch64_cortex-a53' "$TMP/qjs.control"
